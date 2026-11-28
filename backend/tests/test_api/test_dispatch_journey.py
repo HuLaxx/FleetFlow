@@ -168,3 +168,11 @@ async def test_optimize_rejects_out_of_range_solver_budget(client, db_session):
     for bad in ({"time_limit_ms": 50}, {"time_limit_ms": 60000}, {"strategy": "tabu"}):
         response = await client.post("/api/v1/optimization/routes/optimize", json={**body, **bad})
         assert response.status_code == 422, (bad, response.text)
+
+
+@pytest.mark.asyncio
+async def test_route_progress_returns_404_for_unknown_route(client):
+    # Before the selectinload fix, this endpoint raised on every *existing* route;
+    # the journey covers that path, this pins the not-found contract.
+    response = await client.get(f"/api/v1/routes/{uuid4()}/progress")
+    assert response.status_code == 404
