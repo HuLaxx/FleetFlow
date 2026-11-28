@@ -1,0 +1,232 @@
+name: Dispatch API end to end
+
+# Seeded SYNTHETIC dispatch journey:
+#   POST /orders (nearest depot) -> optimise preview (2 solver strategies)
+#   -> persisted plan -> routes list/detail -> approve -> start -> complete stop
+# 1) pytest: unit tests + real OR-Tools strategy tests + the journey in-process
+#    against real PostGIS;
+# 2) the same journey against a live uvicorn server over real HTTP, measuring
+#    client-observed p50/p95/p99 latency and a concurrent read phase.
+# Results (or log tails on failure) are posted as a PR comment.
+# No cloud resources, no external credentials, no production database.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'db/init/**'
+      - '.github/workflows/dispatch-e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'db/init/**'
+      - '.github/workflows/dispatch-e2e.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: dispatch-e2e-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  dispatch-journey:
+    name: Seeded dispatch journey (PostGIS + live API)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:15-3.3
+        env:
+          POSTGRES_USER: fleetflow
+          POSTGRES_PASSWORD: fleetpass
+          POSTGRES_DB: fleetflow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ENVIRONMENT: development
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: '5432'
+      POSTGRES_USER: fleetflow
+      POSTGRES_PASSWORD: fleetpass
+      POSTGRES_DB: fleetflow_test
+      DATABASE_URL: postgresql+asyncpg://fleetflow:fleetpass@localhost:5432/fleetflow_test
+      KAFKA_BOOTSTRAP_SERVERS: localhost:19092
+      DISPATCH_E2E_EMAIL: dispatch-journey@example.test
+      REPORT_DIR: ${{ github.workspace }}/dispatch-e2e-report
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Generate disposable CI-only credentials
+        run: |
+          echo "JWT_SECRET_KEY=$(python -c 'import secrets; print(secrets.token_urlsafe(48))')" >> "$GITHUB_ENV"
+          echo "DISPATCH_E2E_PASSWORD=$(python -c 'import secrets; print(secrets.token_urlsafe(28))')" >> "$GITHUB_ENV"
+          mkdir -p "$REPORT_DIR"
+
+      - name: Install backend
+        run: python -m pip install -e './backend[dev]'
+
+      - name: Unit, solver-strategy and PostGIS journey tests
+        id: pytest
+        continue-on-error: true
+        working-directory: backend
+        run: |
+          set -o pipefail
+          python -m pytest \
+            tests/test_unit/test_dispatch_journey_unit.py \
+            tests/test_optimization/test_search_strategies.py \
+            tests/test_api/test_dispatch_journey.py \
+            tests/test_api/test_dispatch_planning.py \
+            tests/test_api/test_orders.py \
+            --cov=src.dispatch_journey --cov-report=term \
+            --junitxml="$REPORT_DIR/junit.xml" -o addopts="" -q -rs 2>&1 | tee "$REPORT_DIR/pytest.log"
+
+      - name: Start disposable Kafka-compatible Redpanda (API startup needs a broker)
+        id: broker
+        continue-on-error: true
+        run: |
+          docker run --detach --name fleetflow-redpanda --hostname fleetflow-redpanda \
+            -p 19092:19092 \
+            docker.redpanda.com/redpandadata/redpanda:v25.1.1 \
+            redpanda start --mode dev-container --smp 1 \
+            --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
+            --advertise-kafka-addr internal://fleetflow-redpanda:9092,external://localhost:19092 \
+            --rpc-addr fleetflow-redpanda:33145 \
+            --advertise-rpc-addr fleetflow-redpanda:33145 \
+            --check=false
+          timeout 100s bash -c 'until docker exec fleetflow-redpanda rpk cluster info -X brokers=127.0.0.1:9092; do sleep 2; done'
+
+      - name: Live API journey and latency benchmark
+        id: live
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # The pytest tests above only ran inside rolled-back transactions, so the
+          # database holds schema but no rows. Apply the additive SQL migrations too.
+          python - <<'PY'
+          import asyncio
+          from sqlalchemy import text
+          import src.models
+          from src.database import Base, engine
+
+          assert engine.url.database == "fleetflow_test" and engine.url.host in ("localhost", "127.0.0.1")
+          async def create():
+              async with engine.begin() as connection:
+                  await connection.execute(text("CREATE EXTENSION IF NOT EXISTS postgis"))
+                  await connection.run_sync(Base.metadata.create_all)
+              await engine.dispose()
+
+          asyncio.run(create())
+          PY
+          for file in db/init/03_dispatch_reliability.sql db/init/04_dispatch_quarantine.sql db/init/05_gps_tracking.sql db/init/06_websocket_dispatch_scope.sql; do
+            PGPASSWORD=fleetpass psql -h localhost -U fleetflow -d fleetflow_test -v ON_ERROR_STOP=1 -1 -q -f "$file"
+          done
+
+          cd backend
+          python -m uvicorn src.main:app --host 127.0.0.1 --port 8000 --log-level warning \
+            > "$REPORT_DIR/api.log" 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:8000/health > /dev/null; then break; fi
+            if [ "$attempt" = 60 ]; then echo "FastAPI failed to start"; exit 1; fi
+            sleep 1
+          done
+          python scripts/run_dispatch_journey.py \
+            --base-url http://127.0.0.1:8000 \
+            --out-json "$REPORT_DIR/dispatch-journey.json" \
+            --out-md "$REPORT_DIR/dispatch-journey.md" \
+            --conditions "GitHub-hosted ubuntu-24.04 runner ($(nproc) vCPU), Python $(python -c 'import platform; print(platform.python_version())'), single uvicorn worker, PostGIS 15 service container, client on the same host" \
+            2>&1 | tee "$REPORT_DIR/journey.log"
+
+      - name: Build PR comment
+        if: always()
+        env:
+          PYTEST: ${{ steps.pytest.outcome }}
+          LIVE: ${{ steps.live.outcome }}
+          BROKER: ${{ steps.broker.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          report = pathlib.Path(os.environ["REPORT_DIR"])
+          out = []
+          ok = os.environ["PYTEST"] == "success" and os.environ["LIVE"] == "success"
+          out.append(f"## Dispatch API end to end: {'passed' if ok else 'FAILED'}")
+          out.append(f"Commit `{os.environ['GITHUB_SHA'][:7]}` · [workflow run]({os.environ['RUN_URL']}) · all data synthetic")
+          junit = report / "junit.xml"
+          if junit.exists():
+              root = ET.parse(junit).getroot()
+              suite = root if root.tag == "testsuite" else root.find("testsuite")
+              total, fail, err, skip = (int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped"))
+              out.append(f"\n### pytest ({os.environ['PYTEST']})\n{total - fail - err - skip} passed, {fail} failed, {err} errors, {skip} skipped ({float(suite.get('time', 0)):.1f} s).")
+          else:
+              out.append(f"\n### pytest ({os.environ['PYTEST']})\nNo JUnit report produced.")
+          log = report / "pytest.log"
+          if log.exists():
+              lines = log.read_text(errors="replace").splitlines()
+              cov = [l for l in lines if l.startswith("TOTAL") or "dispatch_journey" in l and "%" in l]
+              if cov:
+                  out.append("\n```\n" + "\n".join(cov) + "\n```")
+              if os.environ["PYTEST"] != "success":
+                  out.append("<details open><summary>pytest log tail</summary>\n\n```\n" + "\n".join(lines[-80:]) + "\n```\n</details>")
+          out.append(f"\n### Live API journey (broker: {os.environ['BROKER']}, journey: {os.environ['LIVE']})")
+          md = report / "dispatch-journey.md"
+          if md.exists():
+              out.append(md.read_text())
+          if os.environ["LIVE"] != "success":
+              for name in ("journey.log", "api.log"):
+                  path = report / name
+                  if path.exists():
+                      tail = "\n".join(path.read_text(errors="replace").splitlines()[-60:])
+                      out.append(f"<details open><summary>{name} tail</summary>\n\n```\n{tail}\n```\n</details>")
+          body = "\n".join(out)
+          (report / "comment.md").write_text(body[:60000])
+          print(body)
+          PY
+
+      - name: Post results to the pull request
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --body-file "$REPORT_DIR/comment.md"
+
+      - name: Publish job summary
+        if: always()
+        run: cat "$REPORT_DIR/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the JSON report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dispatch-journey-report
+          path: dispatch-e2e-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Enforce gates
+        if: always()
+        env:
+          PYTEST: ${{ steps.pytest.outcome }}
+          LIVE: ${{ steps.live.outcome }}
+        run: |
+          echo "pytest: $PYTEST | live journey: $LIVE"
+          test "$PYTEST" = success
+          test "$LIVE" = success
+
+      - name: Remove temporary broker
+        if: always()
+        run: docker rm -f fleetflow-redpanda || true
