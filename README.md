@@ -125,8 +125,9 @@ The current engineering implementation is in **unmerged, stacked draft pull requ
 | Opt-in Airflow DAG parsing | [PR #16](https://github.com/HuLaxx/FleetFlow/pull/16) · [Airflow import CI](https://github.com/HuLaxx/FleetFlow/actions/runs/44149282147) | Imported and dependency-validated; actual scheduler/worker execution still outstanding |
 | Forecast baseline evaluation | [PR #17](https://github.com/HuLaxx/FleetFlow/pull/17) | Synthetic chronological holdout; verify current CI before citing measured values |
 | Optional AWS infrastructure | [PR #18](https://github.com/HuLaxx/FleetFlow/pull/18) | Terraform definitions for review **only**; zero AWS resources provisioned |
+| Dispatch API end to end with latency | [PR #38](https://github.com/HuLaxx/FleetFlow/pull/38) · [journey CI](https://github.com/HuLaxx/FleetFlow/actions/runs/46188554818) · [method](docs/DISPATCH_API_E2E.md) | 24 synthetic orders → plan → approve → start → complete over live HTTP on one CI runner; p50/p95/p99 per endpoint, not a capacity plan |
 
-Read the [engineering case study](docs/FLEETFLOW_ENGINEERING_CASE_STUDY_2026.md) for exact architecture, failure modes, reproduction, and evidence limitations.
+Every skill with its code and proof is listed in [docs/SKILLS_EVIDENCE.md](docs/SKILLS_EVIDENCE.md). Read the [engineering case study](docs/FLEETFLOW_ENGINEERING_CASE_STUDY_2026.md) for exact architecture, failure modes, reproduction, and evidence limitations.
 
 ## Under the hood
 

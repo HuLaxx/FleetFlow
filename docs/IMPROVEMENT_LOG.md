@@ -10,6 +10,73 @@ the Backend Tests/lint fix (#1), the routing benchmark (#11, #20), Kafka
 ingestion (#2, #7, #8) and the dispatch API (#4-#6). Entries here avoid
 duplicating them.
 
+## 2026-11-28 - Dispatch API end to end: seeded journey, p50/p95/p99 latency
+
+**Branch:** `improve/dispatch-api-e2e-20261128` (PR #38, backlog item 1)
+
+**What changed**
+
+- `backend/src/dispatch_journey/`: a deterministic **synthetic** scenario
+  (2 depots, 6 vans, 24 orders; each depot's demand is larger than its biggest
+  van), an independent plan-invariant checker, nearest-rank latency stats, a
+  Markdown report, and a journey runner. The runner drives `POST /orders` ->
+  optimise preview (both strategies) -> `/plan` -> routes list/detail ->
+  approve -> start -> complete stop -> progress through any `httpx.AsyncClient`.
+- Orders API: nearest active depot via PostGIS `ST_Distance` (it previously
+  took the first active depot) or an explicit `depot_id`; timezone-aware
+  windows stored as naive UTC; 422 for inverted windows and bad dates.
+- Optimiser: `time_limit_ms` (100-30000) and `strategy`
+  (`guided_local_search`, the default, or `local_optimum` greedy descent);
+  responses report the server solve time. Defaults are unchanged.
+- **Bug found by the journey:** `GET /routes/{id}/progress` returned HTTP 500
+  for every existing route (joined eager load of a collection without
+  `unique()`). Fixed with `selectinload`.
+- Tests: 22 unit tests (stats, scenario, invariants, report), 6 real OR-Tools
+  strategy tests, 5 PostGIS API tests including the full journey.
+- `.github/workflows/dispatch-e2e.yml` runs the tests, then the same journey
+  against a live uvicorn server, with real PostGIS and Redpanda. It posts the
+  results as a PR comment, with log tails on failure.
+- `docs/DISPATCH_API_E2E.md` (method and results) and `docs/SKILLS_EVIDENCE.md`
+  (new).
+
+**Evidence**
+
+- Local (Python 3.13, no PostGIS/OR-Tools/FastAPI in the sandbox): 22 unit
+  tests passed; ruff 0.16.9 and black 26.5.1 clean on new code (3 ruff
+  findings already on main remain in `vehicles.py` and `benchmark.py`).
+- CI run 46188234626 (first push) failed on purpose: the journey hit the
+  `progress` 500 in both the PostGIS test and the live run. The PR comment
+  carried the traceback.
+- CI [run 46188554818](https://github.com/HuLaxx/FleetFlow/actions/runs/46188554818)
+  on head `ec26142` (GitHub-hosted ubuntu-24.04, 4 vCPU, Python 3.11.18,
+  single uvicorn worker, PostGIS 15, client on the same host; data synthetic):
+  - pytest: 45 passed, 0 failed, 0 skipped. This covers the new tests plus the
+    existing `test_dispatch_planning.py` and `test_orders.py`. Coverage of
+    `src/dispatch_journey` is 93%.
+  - Live journey: PASSED, with 388 checks and 0 plan violations.
+  - Sequential client latency (p50 / p95 / p99 ms):
+    - `GET /routes/{id}`, n=104: 3.7 / 4.4 / 7.1
+    - `GET /routes`, n=103: 3.4 / 4.1 / 9.8
+    - `GET /orders`, n=100: 4.2 / 4.7 / 5.1
+    - `POST /orders`, n=24: 5.7 / 7.8 / 29.2
+    - `local_optimum` preview, n=22: 15.2 / 22.7 / 34.4
+    - guided-search preview with a 5 s budget, n=2: 5010 / 5010 / 5010
+  - Concurrent reads: 500 `GET /routes/{id}` at concurrency 8 gave 361 req/s
+    with 0 failures; p50 20.2 / p95 25.2 / p99 99.3 ms.
+  - Solver trade-off (Haversine km): Glasgow 49.437 vs 45.337 (+9.0%),
+    Edinburgh 40.574 vs 37.006 (+9.6%), for local optimum vs 5 s guided search.
+  - Every other check on the PR was green, including Backend Tests (`test`,
+    `lint`).
+  - The commit after `ec26142` changes documentation only (this entry, the
+    README ledger row, `DISPATCH_API_E2E.md`, `SKILLS_EVIDENCE.md`).
+
+**Status:** COMPLETED & VERIFIED
+
+**Not done / honest limits:** single-host measurement, not a capacity plan;
+Kafka is stubbed in the in-process test and no outbox worker runs in the live
+run; 24 orders is a small instance; `POST /orders` is still unauthenticated
+(pre-existing, follow-up).
+
 ## 2026-11-23 - Pipeline observability: run metrics, dbt source freshness, failure alerts
 
 **Branch:** `improve/pipeline-observability-20261123` (backlog item 4)
