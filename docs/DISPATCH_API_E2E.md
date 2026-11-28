@@ -87,13 +87,23 @@ Haversine straight-line estimates, not road distances):
 
 Guided local search never stops early, so the default preview always costs its
 full budget, which was 5 s before this change. Greedy descent answers in about
-15 ms at the p50, with routes about 9-10% longer. The request field `strategy`
-now lets a caller pick between them, and `time_limit_ms` (100-30000) bounds
-the budget. The defaults are unchanged.
+15 ms at the p50. The request field `strategy` now lets a caller pick between
+them, and `time_limit_ms` (100-30000) bounds the budget. The defaults are
+unchanged.
 
-`local_optimum` distances can differ slightly between runs: the API loads
+**How much longer the greedy routes are depends on the run.** The API loads
 orders sorted by random UUID, which changes the order the solver sees the
-nodes in. Edinburgh was 40.264 km in the first run and 40.574 km in the second.
+nodes in. Guided search returned the same distances in all three runs, but
+greedy descent did not:
+
+| Run | Glasgow | Edinburgh |
+| :--- | ---: | ---: |
+| 46188234626 | 49.437 km (+9.0%) | 40.264 km (+8.8%) |
+| 46188554818 | 49.437 km (+9.0%) | 40.574 km (+9.6%) |
+| 46188959605 | 45.595 km (+0.6%) | 40.574 km (+9.6%) |
+
+So the gap ranges from 0.6% to 9.6% on this instance. Three runs are too few
+to give an average.
 
 ## Defects this journey found and fixed
 

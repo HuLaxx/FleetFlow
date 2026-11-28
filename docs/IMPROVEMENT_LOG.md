@@ -65,6 +65,9 @@ duplicating them.
     with 0 failures; p50 20.2 / p95 25.2 / p99 99.3 ms.
   - Solver trade-off (Haversine km): Glasgow 49.437 vs 45.337 (+9.0%),
     Edinburgh 40.574 vs 37.006 (+9.6%), for local optimum vs 5 s guided search.
+    The greedy result depends on the order orders are loaded (random UUIDs).
+    Across runs 46188234626, 46188554818 and 46188959605 the gap was 0.6% to
+    9.6%; guided search was identical every time.
   - Every other check on the PR was green, including Backend Tests (`test`,
     `lint`).
   - The commit after `ec26142` changes documentation only (this entry, the
