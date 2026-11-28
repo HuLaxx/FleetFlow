@@ -63,6 +63,8 @@ class CreateOrderRequest(BaseModel):
     priority: int = Field(default=2, ge=1, le=5)
     special_instructions: str | None = None
     external_order_id: str | None = None
+    # Omit to assign the nearest active depot (PostGIS geography distance).
+    depot_id: UUID | None = None
 
 
 class CancelOrderRequest(BaseModel):
@@ -70,6 +72,54 @@ class CancelOrderRequest(BaseModel):
 
     reason: str
     cancelled_by: str = "dispatcher"
+
+
+# ============================================
+# Helpers
+# ============================================
+
+
+def _as_naive_utc(value: datetime) -> datetime:
+    """The schema stores UTC in TIMESTAMP WITHOUT TIME ZONE columns."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+def _validated_schedule(request: CreateOrderRequest) -> tuple[date, datetime, datetime]:
+    """Reject malformed dates and empty or inverted delivery windows with 422, not 500."""
+    try:
+        delivery_date = date.fromisoformat(request.delivery_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid ISO delivery date") from exc
+    window_start = _as_naive_utc(request.time_window_start)
+    window_end = _as_naive_utc(request.time_window_end)
+    if window_end <= window_start:
+        raise HTTPException(status_code=422, detail="Delivery window end must be after its start")
+    return delivery_date, window_start, window_end
+
+
+async def _resolve_depot(db: AsyncSession, request: CreateOrderRequest) -> Depot:
+    """Use the requested active depot, otherwise the nearest active depot to the drop."""
+    if request.depot_id is not None:
+        depot = await db.scalar(
+            select(Depot).where(Depot.id == request.depot_id, Depot.is_active.is_(True))
+        )
+        if depot is None:
+            raise HTTPException(status_code=404, detail="Active depot not found")
+        return depot
+
+    # Bound EWKT parameter; latitude/longitude are already range-validated floats.
+    drop = func.ST_GeogFromText(f"SRID=4326;POINT({request.longitude} {request.latitude})")
+    depot = await db.scalar(
+        select(Depot)
+        .where(Depot.is_active.is_(True))
+        .order_by(func.ST_Distance(Depot.location, drop), Depot.id)
+        .limit(1)
+    )
+    if depot is None:
+        raise HTTPException(status_code=500, detail="No active depot found")
+    return depot
 
 
 # ============================================
@@ -88,6 +138,9 @@ async def create_order(
 
     Creates customer if needed, inserts order, publishes to Kafka.
     """
+    delivery_date, window_start, window_end = _validated_schedule(request)
+    depot = await _resolve_depot(db, request)
+
     # Find or create customer
     customer_id = request.customer_id
 
@@ -106,14 +159,6 @@ async def create_order(
         await db.flush()
         customer_id = customer.id
 
-    # Find nearest depot
-    depot_stmt = select(Depot).where(Depot.is_active == True).limit(1)
-    depot_result = await db.execute(depot_stmt)
-    depot = depot_result.scalar_one_or_none()
-
-    if not depot:
-        raise HTTPException(status_code=500, detail="No active depot found")
-
     # Create order
     order_number = f"ORD-{datetime.now(UTC).strftime('%Y%m%d')}-{str(uuid4())[:8].upper()}"
 
@@ -124,9 +169,9 @@ async def create_order(
         items=request.items,
         total_weight_kg=Decimal(str(request.total_weight_kg)),
         total_value=Decimal(str(request.total_value)) if request.total_value else None,
-        delivery_date=date.fromisoformat(request.delivery_date),
-        time_window_start=request.time_window_start,
-        time_window_end=request.time_window_end,
+        delivery_date=delivery_date,
+        time_window_start=window_start,
+        time_window_end=window_end,
         status="pending",
         priority=request.priority,
         source="api",
@@ -180,6 +225,7 @@ async def create_order(
         "order_id": str(order.id),
         "order_number": order.order_number,
         "status": order.status,
+        "depot_id": str(depot.id),
         "customer_name": request.customer_name,
         "address": f"{request.street}, {request.city}, {request.state} {request.postal_code}",
         "delivery_date": request.delivery_date,
