@@ -54,7 +54,9 @@ with DAG(
     dbt_build = BashOperator(
         task_id="dbt_build_gold",
         bash_command=(f"cd {REPO}/data-engineering/dbt_warehouse && "
-                      "dbt build --profiles-dir . --target ${DBT_TARGET:-duckdb}"),
+                      "dbt build --profiles-dir . --target ${DBT_TARGET:-duckdb} "
+                      # Telematics models need the streaming GPS silver; they run in their own flow.
+                      "--exclude 'source:silver.gps_events+'"),
         env={**ENV, "DBT_TARGET": os.environ.get("DBT_TARGET", "duckdb")},
     )
 

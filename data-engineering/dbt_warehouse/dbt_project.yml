@@ -11,10 +11,19 @@ clean-targets: ["target", "dbt_packages"]
 vars:
   # Re-process this many trailing days on incremental runs to pick up late-arriving events.
   lookback_days: 3
+  # Stream-to-lakehouse join (models/telematics). Mirrored in streaming/stream_to_lakehouse.py.
+  gps_match_window_seconds: 900   # a ping belongs to an attempt within +/- 15 minutes
+  gps_stop_window_seconds: 120    # a stop ping within +/- 2 minutes...
+  gps_stop_speed_kmh: 5           # ...slower than this confirms the van was at the drop
 
 models:
   fleetflow_warehouse:
     staging:
       +materialized: view
     marts:
+      +materialized: table
+    # Needs the streaming silver (Kafka -> Spark). Batch-only runs exclude it with
+    # `--exclude tag:telematics`; the Stream to lakehouse workflow builds everything.
+    telematics:
+      +tags: ["telematics"]
       +materialized: table

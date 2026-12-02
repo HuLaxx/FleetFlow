@@ -70,3 +70,61 @@ duplicating them.
 **Not done / honest limits:** no real paging endpoint is configured; Airflow
 callbacks are tested with Airflow-shaped context objects, not a running
 Airflow; SLA values are reasonable defaults, not agreed with an operations team.
+
+## 2026-12-02 - Stream to lakehouse: Kafka GPS silver joined with delivery attempts in dbt
+
+**Branch:** `improve/stream-lakehouse-join-20261202` (PR #39, backlog item 2).
+Branched from `main` at `71bccc6`; independent of the open PR #38.
+
+**What changed**
+
+- Streaming silver keeps the Kafka record timestamp as `ingested_at`.
+- `dbt_warehouse/models/telematics/`: source `silver.gps_events` over the
+  stream's Parquet (freshness SLA warn 30 min / error 2 h), incremental
+  `fct_gps_pings` (`unique_key`, `delete+insert`, 3-day lookback for late
+  pings), `fct_delivery_telematics` (each attempt joined to the same vehicle's
+  pings within ±15 min; stop ping within ±2 min below 5 km/h; status
+  `confirmed_stop` / `gps_no_stop` / `no_gps`) and
+  `fct_vehicle_daily_telematics` (haversine km, GPS-confirmed rate). Generic
+  tests plus 4 singular tests (silver↔gold reconciliation, attempt grain,
+  status consistency, vehicle-day grain). Cross-database macros only.
+- `streaming/stream_to_lakehouse.py`: deterministic **synthetic** GPS waves for
+  the lakehouse's own vehicles and attempts (initial load; late-but-in-watermark,
+  too-late, replayed and invalid events; an empty re-run), an independent Python
+  oracle for the join and distances, and a verifier for the DuckDB gold layer.
+- `.github/workflows/stream-lakehouse.yml`: real Kafka broker -> Spark ->
+  dbt build x3 -> verify x3 -> `dbt source freshness`; PR comment with the
+  results and log tails on failure. Ivy cache for the Spark Kafka connector.
+- Batch-only runs (`lakehouse.yml`, `lakehouse_daily` DAG) exclude
+  `source:silver.gps_events+` so they do not need a stream.
+
+**Evidence** (CI run 46966885724, commit `d7c7525`, GitHub-hosted runner,
+Spark 3.5.3 local[2], Kafka 3.9.1, dbt-duckdb 1.9.1; all data **synthetic**,
+3 days x 400 orders)
+
+- Streaming tests: 18 passed (including the real-broker exactly-once test);
+  `stream_to_lakehouse.py` line coverage 80% under pytest.
+- Wave 1: 2,867 events published -> 2,745 silver, 12 quarantined; gold 2,745 =
+  expected. Wave 2: 1,477 published -> silver 4,169 total, 20 quarantined;
+  all 20 late-but-in-watermark pings in gold, 0 of 15 too-late pings, replays
+  not duplicated. Wave 3: nothing published, nothing changed.
+- dbt build 62 of 62 nodes passed after each wave (full, then incremental twice).
+- Join: 1,190 attempts (954 confirmed stop, 161 GPS without a stop, 75 no GPS);
+  0 rows differ from the oracle. 180 vehicle-days; max km difference 0.0005 km.
+- `dbt source freshness` on `silver.gps_events`: PASS.
+- Timings: dbt full build 6.0 s, incremental 4.7 s; wave 2 publish -> gold 16.6 s.
+- Batch `Lakehouse pipeline` workflow still green with the exclusion.
+- The pre-existing `Spark Structured Streaming` job failed once on this PR
+  because Maven Central returned "module not found" for the Spark Kafka
+  connector (no code involved; the same connector resolved in the new workflow
+  minutes later). The Ivy cache was added in response. On the next commit
+  (`7e4d4c1`, run 46967947558) that job passed, every check on the PR was green,
+  and the stream-to-lakehouse counts were identical (timings: dbt full 5.7 s,
+  incremental 5.3 s, publish -> gold 16.8 s).
+
+**Status:** COMPLETED & VERIFIED
+
+**Not done / honest limits:** not run on Snowflake; DuckDB globs the Parquet
+rather than reading Spark's `_spark_metadata` commit log; pings behind the
+watermark are dropped, not repaired; single-runner timings. Details in
+[STREAM_TO_LAKEHOUSE.md](STREAM_TO_LAKEHOUSE.md).
