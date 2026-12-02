@@ -162,6 +162,7 @@ Alongside the dispatch app, FleetFlow has a tested batch data platform: **bronze
 | PySpark silver job (idempotent, partitioned) | [lakehouse/spark_job.py](data-engineering/lakehouse/spark_job.py) |
 | Data contracts and quality gate | [lakehouse/quality.py](data-engineering/lakehouse/quality.py) |
 | dbt star schema (DuckDB + Snowflake) | [dbt_warehouse/](data-engineering/dbt_warehouse/) |
+| Kafka GPS stream joined with delivery attempts in dbt (late data, replays, idempotent re-runs) | [docs/STREAM_TO_LAKEHOUSE.md](docs/STREAM_TO_LAKEHOUSE.md) · [stream-lakehouse.yml](.github/workflows/stream-lakehouse.yml) |
 | Airflow DAG | [lakehouse_daily.py](data-engineering/airflow/dags/lakehouse_daily.py) |
 | Azure lakehouse Terraform (ADLS Gen2, Databricks, Key Vault) | [infra/azure-lakehouse/](infra/azure-lakehouse/) |
 | CI | [lakehouse.yml](.github/workflows/lakehouse.yml) |

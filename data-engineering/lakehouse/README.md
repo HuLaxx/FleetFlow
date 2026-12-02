@@ -24,6 +24,10 @@ A batch data platform for FleetFlow's delivery data: **bronze â†’ quality gate â
 | Infrastructure | `../../infra/azure-lakehouse/` | Terraform: ADLS Gen2 lake with bronze/silver/gold/quarantine containers, lifecycle policy, Databricks workspace + access connector (managed identity, no storage keys), Key Vault, Log Analytics. |
 | CI | `../../.github/workflows/lakehouse.yml` | Runs every test (including Spark), the full pipeline, an incremental dbt re-run, a silver-vs-gold reconciliation, `terraform validate`, and posts the measured results on the PR. |
 
+## Streaming GPS joined to the gold layer
+
+GPS pings from Kafka (Spark Structured Streaming silver) feed `dbt_warehouse/models/telematics/`, which joins them to `fct_deliveries` per vehicle and attempt. Method, CI results and limits: [docs/STREAM_TO_LAKEHOUSE.md](../../docs/STREAM_TO_LAKEHOUSE.md). Batch-only dbt runs exclude it with `--exclude "source:silver.gps_events+"`.
+
 ## Run it locally
 
 ```bash

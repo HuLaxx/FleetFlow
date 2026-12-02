@@ -19,10 +19,13 @@ def _json(path: Path) -> dict:
         return {}
 
 
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
 def _last(pattern: str, path: Path) -> str | None:
     if not path.exists():
         return None
-    found = re.findall(pattern, path.read_text())
+    found = re.findall(pattern, ANSI.sub("", path.read_text(errors="replace")))
     return found[-1] if found else None
 
 
@@ -35,7 +38,7 @@ def render(lake: Path, logs: Path) -> str:
            f"Commit `{commit}` · [workflow run]({run_url}) · all data synthetic", ""]
 
     tests = _last(r"=+ (.*?(?:passed|failed|error).*?) =+", logs / "pytest.log")
-    cov = _last(r"stream_to_lakehouse\.py\s+\d+\s+\d+\s+(\d+%)", logs / "pytest.log")
+    cov = _last(r"streaming/stream_to_lakehouse\.py\s+\d+\s+\d+\s+(\d+%)", logs / "pytest.log")
     out.append(f"**Streaming tests:** {tests or 'did not run'}"
                + (f" · `stream_to_lakehouse.py` coverage {cov}" if cov else ""))
 
@@ -52,7 +55,8 @@ def render(lake: Path, logs: Path) -> str:
             "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |"]
     for n in (1, 2, 3):
         s, v = _json(lake / f"stream_wave{n}.json"), _json(lake / f"verify_stage{n}.json")
-        dbt = _last(r"Done\. (PASS=\d+ WARN=\d+ ERROR=\d+ SKIP=\d+ TOTAL=\d+)", logs / f"wave{n}_dbt.log")
+        dbt = _last(r"Done\. (PASS=\d+ WARN=\d+ ERROR=\d+ SKIP=\d+).*?(TOTAL=\d+)", logs / f"wave{n}_dbt.log")
+        dbt = " ".join(dbt) if dbt else None
         if not s and not v:
             out.append(f"| {n} | did not run | | | | | | | | | |")
             continue

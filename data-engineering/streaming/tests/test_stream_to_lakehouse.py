@@ -225,7 +225,12 @@ def test_report_includes_log_tails_only_on_failure(tmp_path, monkeypatch):
     spec.loader.exec_module(mod)
     logs = tmp_path / "logs"
     logs.mkdir()
-    (logs / "wave1_dbt.log").write_text("boom\nDone. PASS=40 WARN=0 ERROR=1 SKIP=2 TOTAL=43\n")
+    (logs / "wave1_dbt.log").write_text(
+        "boom\n\x1b[0m20:47:20  Done. PASS=40 WARN=0 ERROR=1 SKIP=2 NO-OP=0 REUSED=0 TOTAL=43\n")
+    (logs / "pytest.log").write_text(
+        "data-engineering/streaming/stream_to_lakehouse.py   252   50   80%\n"
+        "data-engineering/streaming/tests/test_stream_to_lakehouse.py   151   0   100%\n"
+        "==== 18 passed in 25.69s ====\n")
     (tmp_path / "stream_wave1.json").write_text(json.dumps(
         {"published": 10, "silver_rows_total": 8, "quarantine_rows_total": 2, "stream_seconds": 3.1}))
     (tmp_path / "verify_stage1.json").write_text(json.dumps(
@@ -234,6 +239,7 @@ def test_report_includes_log_tails_only_on_failure(tmp_path, monkeypatch):
     monkeypatch.setenv("JOB_STATUS", "failure")
     text = mod.render(tmp_path, logs)
     assert "| 1 | 10 | 8 | 2 | 8 | 8 | 0 | 0 | 0 | 3.1 | PASS=40 WARN=0 ERROR=1 SKIP=2 TOTAL=43 |" in text
+    assert "18 passed in 25.69s" in text and "coverage 80%" in text
     assert "example failure" in text and "wave1_dbt.log (last 60 lines)" in text and "boom" in text
     monkeypatch.setenv("JOB_STATUS", "success")
     assert "last 60 lines" not in mod.render(tmp_path, logs)
