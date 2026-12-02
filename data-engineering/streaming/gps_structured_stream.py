@@ -12,6 +12,9 @@ Guarantees, and how they are tested in CI against a real Kafka broker:
     minus WATERMARK) are dropped.
   * Invalid events go to a separate quarantine sink instead of failing the job.
 
+Silver feeds the dbt warehouse: `dbt_warehouse/models/telematics/` joins it with
+the batch lakehouse deliveries (see `streaming/stream_to_lakehouse.py`).
+
 Run (needs Java; the spark-sql-kafka package is fetched on first use):
     PYTHONPATH=data-engineering python -m streaming.gps_structured_stream --bootstrap 127.0.0.1:9092
 """
@@ -71,8 +74,11 @@ def parse(raw: DataFrame) -> DataFrame:
         F.col("value").cast("string").alias("raw_json"),
         F.col("partition").alias("kafka_partition"),
         F.col("offset").alias("kafka_offset"),
+        # Kafka record timestamp: when the broker accepted the event. Silver keeps it
+        # as `ingested_at` so dbt can measure source freshness and ingest lag.
+        F.col("timestamp").alias("kafka_timestamp"),
         F.from_json(F.col("value").cast("string"), GPS_EVENT_V1).alias("e"),
-    ).select("raw_json", "kafka_partition", "kafka_offset", "e.*")
+    ).select("raw_json", "kafka_partition", "kafka_offset", "kafka_timestamp", "e.*")
     has_offset = F.col("timestamp").rlike(r"(Z|[+-]\d{2}:\d{2})$")
     event_time = F.to_timestamp("timestamp")
     lat, lon = F.col("location.latitude"), F.col("location.longitude")
@@ -103,6 +109,7 @@ def silver(events: DataFrame) -> DataFrame:
             F.col("location.longitude").alias("longitude"),
             "speed_kmh", "heading", "accuracy_m", "is_moving",
             "kafka_partition", "kafka_offset",
+            F.col("kafka_timestamp").alias("ingested_at"),
             F.to_date("event_time").alias("event_date"),
         )
     )
