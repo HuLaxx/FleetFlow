@@ -117,7 +117,10 @@ Spark 3.5.3 local[2], Kafka 3.9.1, dbt-duckdb 1.9.1; all data **synthetic**,
 - The pre-existing `Spark Structured Streaming` job failed once on this PR
   because Maven Central returned "module not found" for the Spark Kafka
   connector (no code involved; the same connector resolved in the new workflow
-  minutes later). The Ivy cache was added in response; see the PR for the re-run.
+  minutes later). The Ivy cache was added in response. On the next commit
+  (`7e4d4c1`, run 46967947558) that job passed, every check on the PR was green,
+  and the stream-to-lakehouse counts were identical (timings: dbt full 5.7 s,
+  incremental 5.3 s, publish -> gold 16.8 s).
 
 **Status:** COMPLETED & VERIFIED
 
