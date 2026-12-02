@@ -1,0 +1,44 @@
+version: 2
+
+models:
+  - name: stg_gps_events
+    description: Typed view over the streaming silver GPS Parquet.
+  - name: fct_gps_pings
+    description: One row per GPS ping from the Kafka stream (incremental, idempotent).
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: vehicle_key
+        tests:
+          - not_null
+          - relationships: {to: ref('dim_vehicle'), field: vehicle_key}
+      - name: date_key
+        tests:
+          - relationships: {to: ref('dim_date'), field: date_key}
+      - name: event_time
+        tests: [not_null]
+      - name: ingested_at
+        tests: [not_null]
+  - name: fct_delivery_telematics
+    description: One row per delivery attempt, joined to the GPS pings of the same vehicle.
+    columns:
+      - name: event_id
+        tests:
+          - unique
+          - not_null
+          - relationships: {to: ref('fct_deliveries'), field: event_id}
+      - name: telematics_status
+        tests:
+          - not_null
+          - accepted_values: {values: ['confirmed_stop', 'gps_no_stop', 'no_gps']}
+      - name: gps_pings_in_window
+        tests: [not_null]
+  - name: fct_vehicle_daily_telematics
+    description: Per vehicle and day, GPS distance and the share of attempts confirmed by GPS.
+    columns:
+      - name: vehicle_key
+        tests:
+          - not_null
+          - relationships: {to: ref('dim_vehicle'), field: vehicle_key}
+      - name: activity_date
+        tests: [not_null]
