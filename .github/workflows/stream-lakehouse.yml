@@ -55,6 +55,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Cache the Spark Kafka connector (Ivy)
+        # Fewer Maven Central downloads: a transient "module not found" from
+        # repo1.maven.org failed one run of this job on 2 Dec 2026.
+        uses: actions/cache@v4
+        with:
+          path: ~/.ivy2
+          key: ivy-spark-sql-kafka-3.5.3-v1
+
       - name: Install
         run: |
           mkdir -p ci-logs
