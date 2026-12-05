@@ -40,7 +40,8 @@ def coverage_total(text: str) -> str | None:
 
 
 def dbt_summary(text: str) -> str | None:
-    found = re.findall(r"Done\. PASS=\d+ WARN=\d+ ERROR=\d+ SKIP=\d+(?: NO-OP=\d+)? TOTAL=\d+", text)
+    # dbt 1.9 adds NO-OP=, dbt 1.10 adds REUSED=; accept any extra counters before TOTAL.
+    found = re.findall(r"Done\. PASS=\d+ WARN=\d+ ERROR=\d+ SKIP=\d+(?: [A-Z][A-Z-]*=\d+)* TOTAL=\d+", text)
     return found[-1] if found else None
 
 
@@ -115,6 +116,9 @@ def warehouse_section(d: Path, label: str) -> list[str]:
         out += ["", "| Table | DuckDB rows | Snowflake rows | Cells different |", "| --- | ---: | ---: | ---: |"]
         for t in parity["tables"]:
             out.append(f"| {t['table']} | {t['left_rows']:,} | {t['right_rows']:,} | {t['cells_different']} |")
+    versions = [ln.strip() for ln in _read(d / "versions.txt").splitlines() if "==" in ln]
+    if versions:
+        out.append("- Versions: " + ", ".join(f"`{v}`" for v in versions))
     status = _read(d / "status.txt").strip()
     if status:
         out.append(f"- {status}")
