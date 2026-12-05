@@ -29,7 +29,7 @@ python -m pytest data-engineering/warehouse_portability/tests -v
 python -m warehouse_portability.lint data-engineering/dbt_warehouse
 
 # Snowflake emulator, after building the silver layer (see ../lakehouse/README.md):
-pip install "fakesnow[server]" dbt-snowflake pandas pyarrow
+pip install -r data-engineering/warehouse_portability/requirements-snowflake.txt
 fakesnow -s -p 64616 &
 python -m warehouse_portability.snowflake_load --silver-dir data/lakehouse/silver --target emulator
 (cd data-engineering/dbt_warehouse && dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf)
