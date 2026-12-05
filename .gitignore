@@ -42,6 +42,7 @@ data-engineering/observability/out/
 # Lakehouse pipeline outputs (generated, reproducible)
 data/lakehouse/
 **/dbt_warehouse/target/
+**/dbt_warehouse/target-sf/
 **/dbt_warehouse/logs/
 .terraform/
 *.tfstate*
