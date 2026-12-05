@@ -21,6 +21,16 @@ The portable SQL lives in `dbt_warehouse/macros/portable_dates.sql` and `portabl
 | `date_key`, `iso_day_of_week`, `month_name`, `day_name` | `replace(cast(d as varchar), '-', '')`, `dayofweek`, `monthname`, `dayname` |
 | `fixed_sum`, `fixed_avg`, `round_fixed` | `round(sum(double), n)`, `round(avg(double), n)` |
 
+## Evidence
+
+CI run [47568817283](https://github.com/HuLaxx/FleetFlow/actions/runs/47568817283) used synthetic data: 14 days × 300 orders/day.
+
+- dbt-snowflake on the emulator passed 44/44 nodes on both the full build and the incremental build.
+- sqlglot parsed all 44 compiled files as Snowflake.
+- 0 of 100,826 gold cells differed from the DuckDB build.
+
+The first run found 3 KPI cells that differed by one unit in the last decimal. That led to the fixed-point rounding macros. Details are in [docs/IMPROVEMENT_LOG.md](../../docs/IMPROVEMENT_LOG.md).
+
 ## Run it
 
 ```bash
