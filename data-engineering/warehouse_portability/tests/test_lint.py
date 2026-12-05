@@ -6,6 +6,15 @@ from warehouse_portability import lint
 
 PROJECT = Path(__file__).resolve().parents[2] / "dbt_warehouse"
 
+# The pre-change KPI model: 3 of 840 cells differed between DuckDB and the Snowflake build in CI.
+OLD_KPIS = """\
+select
+    round(avg(case when f.is_delivered then 1.0 else 0.0 end), 4)   as success_rate,
+    round(avg(f.lateness_minutes), 1)                               as avg_lateness_minutes,
+    round(sum(f.distance_km), 1)                                    as total_distance_km
+from {{ ref('fct_deliveries') }} f
+"""
+
 # dim_date as it was before this change: builds on both warehouses, disagrees on three columns.
 OLD_DIM_DATE = """\
 with days as (
@@ -33,6 +42,10 @@ def test_old_dim_date_is_flagged_on_the_right_lines():
     assert found[1].snippet.startswith("monthname(date_day)")
 
 
+def test_old_kpi_rounding_is_flagged():
+    assert [(f.line, f.code) for f in lint.lint_sql(OLD_KPIS)] == [(2, "WP006"), (3, "WP006"), (4, "WP006")]
+
+
 @pytest.mark.parametrize(
     "sql, code",
     [
@@ -48,6 +61,8 @@ def test_old_dim_date_is_flagged_on_the_right_lines():
         ("select iff(a, 1, 0) from t", "WP005"),
         ("select dayofweekiso(d) from t", "WP005"),
         ("select * from t, lateral flatten(input => t.v)", "WP005"),
+        ("select round(avg(lateness_minutes), 1) from t", "WP006"),
+        ("select ROUND( sum(distance_km), 1) from t", "WP006"),
     ],
 )
 def test_each_rule_fires(sql, code):
@@ -66,6 +81,7 @@ def test_each_rule_fires(sql, code):
         "select 'call dayname(d) later' as note",  # inside a string literal
         "select my_dayname(d), daynames from t",  # word boundaries
         "select replace(name, '-', '') from t",  # replace without a cast to text
+        "select round(a * 1.0 / b, 4), {{ round_fixed(fixed_sum('x'), 1) }} from t",
     ],
 )
 def test_portable_or_non_code_text_is_not_flagged(sql):
