@@ -94,7 +94,13 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "WP005",
         _fn("iff", "dayofweekiso", "to_varchar", "parse_json", "object_construct", "flatten"),
-        "Snowflake-only function in a model; DuckDB (CI) cannot run it. Put it behind " "adapter.dispatch in macros/",
+        "Snowflake-only function in a model; DuckDB (CI) cannot run it. Put it behind adapter.dispatch in macros/",
+    ),
+    Rule(
+        "WP006",
+        re.compile(r"\bround\s*\(\s*(?:avg|sum)\s*\(", re.IGNORECASE),
+        "rounding a floating-point avg()/sum() depends on summation order and binary halfway values; "
+        "use {{ round_fixed(fixed_sum(col), n) }} or {{ round_fixed(fixed_avg(col), n) }}",
     ),
 )
 
