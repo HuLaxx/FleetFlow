@@ -59,9 +59,10 @@ jobs:
           python-version: "3.11"
       - name: Install
         run: |
+          set -o pipefail
           mkdir -p ci-logs/unit
-          python -m pip install "pytest==8.3.4" "pytest-cov==6.0.0" "pandas==2.2.3" "numpy<2" "pyarrow==17.0.0" \
-            "sqlglot>=25" "snowflake-connector-python>=3.12,<5" "ruff==0.16.9" "black==26.5.1" \
+          python -m pip install "pytest==8.3.4" "pytest-cov==6.0.0" "pandas==2.2.3" "pyarrow==17.0.0" \
+            "sqlglot==30.35.0" "snowflake-connector-python==5.2.0" "ruff==0.16.9" "black==26.5.1" \
             2>&1 | tail -n 5 | tee ci-logs/unit/install.log
       - name: ruff + black
         working-directory: data-engineering
@@ -113,7 +114,7 @@ jobs:
           .venv-duck/bin/pip install "pyspark==3.5.3" "pandas==2.2.3" "numpy<2" "dbt-duckdb==1.9.1" "duckdb==1.1.3" \
             2>&1 | tail -n 3 | tee "$LOGS/install.log"
           python -m venv .venv-sf
-          .venv-sf/bin/pip install "fakesnow[server]>=0.13,<0.14" "dbt-snowflake>=1.9,<2" "pandas>=2.2" "pyarrow>=17" \
+          .venv-sf/bin/pip install -r data-engineering/warehouse_portability/requirements-snowflake.txt \
             2>&1 | tail -n 3 | tee -a "$LOGS/install.log"
           { echo "## .venv-sf"; .venv-sf/bin/pip freeze | grep -iE "^(fakesnow|dbt-|snowflake-connector|sqlglot|duckdb)"; } \
             | tee "$LOGS/versions.txt"
@@ -256,7 +257,10 @@ jobs:
           path: data/lakehouse
       - name: Install
         if: steps.creds.outputs.configured == 'true'
-        run: pip install "dbt-snowflake>=1.9,<2" "pandas>=2.2" "pyarrow>=17" 2>&1 | tail -n 3 | tee "$LOGS/install.log"
+        run: |
+          set -o pipefail
+          pip install -r data-engineering/warehouse_portability/requirements-snowflake.txt 2>&1 | tail -n 3 \
+            | tee "$LOGS/install.log"
       - name: Load silver, dbt build twice, parity
         if: steps.creds.outputs.configured == 'true'
         run: |
