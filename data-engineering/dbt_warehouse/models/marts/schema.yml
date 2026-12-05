@@ -26,9 +26,28 @@ models:
       - name: customer_key
         tests: [unique, not_null]
   - name: dim_date
+    description: >
+      One row per delivery day. Built from macros/portable_dates.sql so DuckDB and Snowflake
+      return the same values (ISO day of week, full English names, yyyymmdd integer key).
     columns:
       - name: date_key
         tests: [unique, not_null]
+      - name: day_of_week
+        description: ISO 8601, 1 = Monday ... 7 = Sunday.
+        tests:
+          - not_null
+          - accepted_values: {values: [1, 2, 3, 4, 5, 6, 7], quote: false}
+      - name: day_name
+        tests:
+          - accepted_values:
+              values: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+      - name: month_name
+        tests:
+          - accepted_values:
+              values: ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+                       'August', 'September', 'October', 'November', 'December']
+      - name: is_weekend
+        tests: [not_null]
   - name: fct_deliveries
     description: One row per delivery attempt.
     columns:
