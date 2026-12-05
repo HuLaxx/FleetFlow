@@ -20,6 +20,11 @@ def test_parsers():
     )
 
 
+def test_dbt_summary_accepts_newer_counters_and_colour_codes():
+    log = "\x1b[0m20:49:50  Done. PASS=44 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=44\n"
+    assert ci_report.dbt_summary(log) == "Done. PASS=44 WARN=0 ERROR=0 SKIP=0 NO-OP=0 REUSED=0 TOTAL=44"
+
+
 def test_report_on_success_has_numbers_and_no_log_tails(tmp_path):
     write(tmp_path / "unit/pytest.log", "TOTAL 100 2 98%\n===== 50 passed in 1s =====\n")
     write(tmp_path / "unit/lint_source.json", json.dumps({"source_files_scanned": 17, "source_findings": 0}))
@@ -42,6 +47,7 @@ def test_report_on_success_has_numbers_and_no_log_tails(tmp_path):
             }
         ),
     )
+    write(tmp_path / "emulated/versions.txt", "## .venv-sf\nfakesnow==0.13.2\ndbt-snowflake==1.10.1\n")
     write(tmp_path / "live/status.txt", "Skipped: no SNOWFLAKE_ACCOUNT secret")
     report = ci_report.build_report(tmp_path, {"unit": "success", "emulated": "success", "live": "success"})
     assert "50 passed" in report and "coverage 98%" in report and "17 SQL files, 0 findings" in report
@@ -49,6 +55,7 @@ def test_report_on_success_has_numbers_and_no_log_tails(tmp_path):
     assert "5,000 rows in 3.2 s" in report
     assert "✅ DuckDB vs emulator parity: 1 gold tables, 10 rows, 40 cells compared, 0 different" in report
     assert "| dim_date | 10 | 10 | 0 |" in report
+    assert "- Versions: `fakesnow==0.13.2`, `dbt-snowflake==1.10.1`" in report
     assert "Skipped: no SNOWFLAKE_ACCOUNT secret" in report
     assert "**⏭️ Live Snowflake (runs only when SNOWFLAKE_* secrets exist)**: skipped" in report
     assert "<details>" not in report
