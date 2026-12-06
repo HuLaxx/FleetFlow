@@ -10,9 +10,9 @@ export const ASSISTANT_CONFIG = {
   contactLine: "email rahulkhanke786@gmail.com or message him at linkedin.com/in/rahulkhanke.",
   theme: "fleetflow",
   launcherLabel: "Ask FleetFlow",
-  eyebrow: "FleetFlow / Project guide",
+  eyebrow: "Project guide",
   title: "Ask about FleetFlow",
-  subtitle: "Answers come from the repo docs, with sources.",
+  subtitle: "Cited answers from the repo docs.",
   greeting:
     "Ask me about how FleetFlow works, what has been measured in CI, or about Rahul. I only answer from the project docs and his profile, and every answer links its sources.",
   placeholder: "Ask anything about FleetFlow…",
