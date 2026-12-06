@@ -72,7 +72,7 @@ jobs:
           {
             echo "### Project guide (RAG): ${JOB_STATUS}"
             echo
-            echo "**Unit tests:** $(grep -E '^# (pass|fail) ' ../ci-logs/unit.log 2>/dev/null | tr '\n' ' ' || echo 'did not run')"
+            echo "**Unit tests:** $(grep -E '^(# |ℹ )(tests|pass|fail) [0-9]+' ../ci-logs/unit.log 2>/dev/null | sed -E 's/^(# |ℹ )//' | tr '\n' ' ' || echo 'did not run')"
             echo
             echo '**Retrieval eval** (synthetic golden question set, in-process BM25):'
             echo '```'
