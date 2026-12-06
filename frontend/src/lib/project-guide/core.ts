@@ -118,7 +118,8 @@ const STOPWORDS = new Set(
 /** Words that signal a question about Rahul himself rather than a project. */
 const PROFILE_TERMS = new Set([
   "rahul", "khanke", "you", "your", "yourself", "he", "his", "him", "experience", "experienced",
-  "job", "jobs", "career", "employer", "employment", "worked", "work", "education", "degree",
+  // Not "work": "How does the lakehouse work?" is a question about a project, not about Rahul.
+  "job", "jobs", "career", "employer", "employment", "worked", "education", "degree",
   "university", "glasgow", "msc", "masters", "bachelor", "college", "study", "studied",
   "contact", "email", "linkedin", "hire", "hiring", "cv", "resume", "background", "accenture",
   "cognizant", "sharp", "invesco", "intern", "internship", "skill", "skills", "role", "roles",

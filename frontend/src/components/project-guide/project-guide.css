@@ -1,25 +1,43 @@
-/* Project assistant widget. Class prefix rka- keeps it isolated from the host app. */
+/*
+ * Project guide widget. The rka- prefix keeps it isolated from the host app.
+ *
+ * The FleetFlow theme follows the v2 site: square panels with hairline borders,
+ * deep teal surfaces, a mint accent, and monospace uppercase labels with wide
+ * tracking (as on "FleetFlow / Dispatch systems" and the 01/02/03 cards). The
+ * launcher is a compact tile like the logo mark; it widens to show its label
+ * on hover and while open, the same interaction as the portfolio's "Ask AI".
+ */
 
 .rka-root {
-  --rka-bg: #0d1a1e;
-  --rka-surface: #12252b;
-  --rka-surface-2: #173039;
-  --rka-ink: #e6f2ef;
-  --rka-muted: #93b5ad;
-  --rka-accent: #3ddc97;
-  --rka-accent-ink: #062018;
-  --rka-accent-2: #f6b545;
-  --rka-line: rgba(61, 220, 151, 0.22);
-  --rka-radius: 14px;
-  --rka-radius-sm: 9px;
+  --rka-bg: #0f1a1d;
+  --rka-surface: #121e22;
+  --rka-surface-2: #112024;
+  --rka-ink: #eef7ef;
+  --rka-text: #d9ede2;
+  --rka-muted: #8fa7a1;
+  --rka-label: #91aea6;
+  --rka-accent: #95e6bc;
+  --rka-accent-hi: #aff1cb;
+  --rka-accent-ink: #0b191b;
+  --rka-accent-2: #ffc28b;
+  --rka-line: rgba(255, 255, 255, 0.1);
+  --rka-line-strong: #3c5651;
+  --rka-line-accent: #568371;
+  --rka-radius: 0px;
+  --rka-tile-radius: 12px;
   --rka-font: var(--font-sans, var(--font-inter, Inter, ui-sans-serif, system-ui, sans-serif));
   --rka-display: var(--rka-font);
   --rka-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  --rka-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.7), 0 0 0 1px var(--rka-line);
+  --rka-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.85);
+  --rka-ease: cubic-bezier(0.22, 1, 0.36, 1);
   position: fixed;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
   z-index: 70;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
   font-family: var(--rka-font);
   color: var(--rka-ink);
   line-height: 1.5;
@@ -32,18 +50,22 @@
   box-sizing: border-box;
 }
 
+/* Palettes for the sibling projects that share this widget. */
 .rka-root[data-theme="graphguard"] {
   --rka-bg: #0b0b0d;
   --rka-surface: #141417;
   --rka-surface-2: #1c1c21;
   --rka-ink: #f4f4f5;
+  --rka-text: #e4e4e7;
   --rka-muted: #a1a1aa;
+  --rka-label: #a1a1aa;
   --rka-accent: #e7e5e4;
+  --rka-accent-hi: #ffffff;
   --rka-accent-ink: #111113;
   --rka-accent-2: #fb7185;
-  --rka-line: rgba(231, 229, 228, 0.14);
-  --rka-radius: 6px;
-  --rka-radius-sm: 4px;
+  --rka-line-strong: #3f3f46;
+  --rka-line-accent: #52525b;
+  --rka-tile-radius: 4px;
   --rka-display: var(--font-display, "Instrument Serif", Georgia, serif);
 }
 
@@ -52,14 +74,17 @@
   --rka-surface: #0b1828;
   --rka-surface-2: #102238;
   --rka-ink: #eaf6ff;
+  --rka-text: #d6e9f8;
   --rka-muted: #8eaac6;
+  --rka-label: #8eaac6;
   --rka-accent: #38bdf8;
+  --rka-accent-hi: #7dd3fc;
   --rka-accent-ink: #03141f;
   --rka-accent-2: #a78bfa;
-  --rka-line: rgba(56, 189, 248, 0.2);
-  --rka-radius: 20px;
-  --rka-radius-sm: 12px;
-  --rka-display: var(--font-display, var(--rka-font));
+  --rka-line-strong: #1e3a5f;
+  --rka-line-accent: #2b5a86;
+  --rka-radius: 14px;
+  --rka-tile-radius: 999px;
 }
 
 .rka-sr-only {
@@ -74,89 +99,108 @@
   border: 0;
 }
 
+.rka-root :focus-visible {
+  outline: 2px solid var(--rka-accent);
+  outline-offset: 3px;
+}
+
 /* ---------- Launcher ---------- */
 
 .rka-launcher {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 46px;
-  padding: 0 18px 0 6px;
-  border: 1px solid var(--rka-line);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--rka-surface) 88%, transparent);
-  color: var(--rka-ink);
-  font: 600 14px/1 var(--rka-font);
-  letter-spacing: 0.01em;
+  height: 48px;
+  max-width: 48px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rka-line-accent);
+  border-radius: var(--rka-tile-radius);
+  background: rgba(11, 25, 27, 0.92);
+  color: var(--rka-accent-hi);
   cursor: pointer;
-  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.75);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.9), 0 0 0 0 rgba(149, 230, 188, 0);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition: max-width 320ms var(--rka-ease), border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
 }
 
-.rka-launcher:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--rka-accent) 55%, transparent);
-  box-shadow: 0 14px 34px -12px rgba(0, 0, 0, 0.8), 0 0 0 4px color-mix(in srgb, var(--rka-accent) 12%, transparent);
+.rka-launcher:hover,
+.rka-launcher:focus-visible,
+.rka-root[data-open="true"] .rka-launcher {
+  max-width: 240px;
+  border-color: var(--rka-accent);
+  background: #19372d;
+  box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.9), 0 0 24px -6px rgba(149, 230, 188, 0.35);
 }
 
 .rka-launcher-icon {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  background: var(--rka-accent);
-  color: var(--rka-accent-ink);
+  width: 46px;
+  height: 46px;
 }
 
-.rka-root[data-theme="fleetflow"] .rka-launcher-label {
-  font-family: var(--rka-mono);
-  font-size: 12.5px;
+.rka-launcher-icon svg {
+  transition: transform 320ms var(--rka-ease);
+}
+
+.rka-launcher:hover .rka-launcher-icon svg {
+  transform: rotate(18deg) scale(1.08);
+}
+
+.rka-launcher-label {
+  padding-right: 18px;
+  white-space: nowrap;
+  font: 600 11px/1 var(--rka-mono);
+  letter-spacing: 0.18em;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  color: var(--rka-ink);
 }
 
-.rka-root[data-theme="graphguard"] .rka-launcher {
-  border-radius: 4px;
-  padding-left: 5px;
+/* Small pulse until the first answer, like the portfolio's unread dot. */
+.rka-launcher-ping {
+  position: absolute;
+  top: 7px;
+  left: 33px;
+  width: 7px;
+  height: 7px;
+  background: var(--rka-accent);
+  box-shadow: 0 0 0 0 rgba(149, 230, 188, 0.6);
+  animation: rka-ping 2.4s ease-in-out infinite;
 }
 
-.rka-root[data-theme="graphguard"] .rka-launcher-icon {
-  border-radius: 3px;
-}
-
-.rka-root[data-theme="sentinance"] .rka-launcher-icon {
-  background: linear-gradient(135deg, var(--rka-accent), var(--rka-accent-2));
-}
-
-.rka-root :focus-visible {
-  outline: 2px solid var(--rka-accent);
-  outline-offset: 2px;
+@keyframes rka-ping {
+  0% {
+    box-shadow: 0 0 0 0 rgba(149, 230, 188, 0.55);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px rgba(149, 230, 188, 0);
+  }
 }
 
 /* ---------- Panel ---------- */
 
 .rka-panel {
-  position: fixed;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 58px);
-  width: min(408px, calc(100vw - 32px));
-  height: min(640px, calc(100dvh - 120px));
   display: flex;
   flex-direction: column;
+  width: min(392px, calc(100vw - 40px));
+  height: min(600px, calc(100dvh - 112px));
   overflow: hidden;
+  border: 1px solid var(--rka-line-strong);
   border-radius: var(--rka-radius);
   background: var(--rka-bg);
   box-shadow: var(--rka-shadow);
-  animation: rka-rise 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: bottom right;
+  animation: rka-in 280ms var(--rka-ease);
 }
 
-@keyframes rka-rise {
+@keyframes rka-in {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.98);
+    transform: translateY(10px) scale(0.98);
   }
   to {
     opacity: 1;
@@ -168,225 +212,206 @@
   position: relative;
   display: flex;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
-  padding: 18px 14px 14px 18px;
+  padding: 18px 18px 16px 20px;
   border-bottom: 1px solid var(--rka-line);
   background: var(--rka-surface);
 }
 
-.rka-header-motif {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  overflow: hidden;
-}
-
-/* FleetFlow: a dashed route with a vehicle travelling along it. */
-.rka-root[data-theme="fleetflow"] .rka-header-motif {
-  background: repeating-linear-gradient(90deg, var(--rka-accent) 0 10px, transparent 10px 18px);
-  opacity: 0.55;
-}
-
-.rka-root[data-theme="fleetflow"] .rka-header-motif::after {
+/* Thin mint rule, echoing the loader's progress line. */
+.rka-header::after {
   content: "";
   position: absolute;
-  top: -2px;
   left: 0;
-  width: 26px;
-  height: 7px;
-  border-radius: 4px;
-  background: var(--rka-accent-2);
-  animation: rka-drive 4.5s linear infinite;
-}
-
-@keyframes rka-drive {
-  from {
-    transform: translateX(-30px);
-  }
-  to {
-    transform: translateX(420px);
-  }
-}
-
-/* GraphGuard: an evidence tab with a red case marker. */
-.rka-root[data-theme="graphguard"] .rka-header-motif {
-  height: 2px;
-  background: linear-gradient(90deg, var(--rka-accent-2) 0 56px, var(--rka-line) 56px);
-}
-
-/* Sentinance: a gradient signal sweep. */
-.rka-root[data-theme="sentinance"] .rka-header-motif {
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--rka-accent), var(--rka-accent-2), transparent);
-  background-size: 200% 100%;
-  animation: rka-sweep 3.2s ease-in-out infinite;
-}
-
-@keyframes rka-sweep {
-  0%,
-  100% {
-    background-position: 100% 0;
-  }
-  50% {
-    background-position: 0 0;
-  }
+  bottom: -1px;
+  width: 64px;
+  height: 1px;
+  background: var(--rka-accent);
 }
 
 .rka-header-text {
-  flex: 1;
   min-width: 0;
 }
 
 .rka-eyebrow {
-  margin: 0 0 4px;
-  color: var(--rka-accent);
-  font: 600 10.5px/1.2 var(--rka-mono);
-  letter-spacing: 0.14em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font: 600 10px/1 var(--rka-mono);
+  letter-spacing: 0.2em;
   text-transform: uppercase;
+  color: var(--rka-label);
 }
 
-.rka-root[data-theme="graphguard"] .rka-eyebrow {
-  color: var(--rka-accent-2);
+.rka-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--rka-accent);
+  box-shadow: 0 0 10px rgba(149, 230, 188, 0.7);
 }
 
 .rka-title {
-  margin: 0;
+  margin: 12px 0 0;
+  font: 600 21px/1.15 var(--rka-display);
+  letter-spacing: -0.025em;
   color: var(--rka-ink);
-  font: 650 19px/1.2 var(--rka-display);
-  letter-spacing: -0.01em;
-}
-
-.rka-root[data-theme="graphguard"] .rka-title {
-  font-size: 23px;
-  font-weight: 400;
-  font-style: italic;
-  letter-spacing: 0;
-}
-
-.rka-root[data-theme="sentinance"] .rka-title {
-  font-size: 20px;
-  font-weight: 700;
 }
 
 .rka-subtitle {
-  margin: 4px 0 0;
-  color: var(--rka-muted);
+  margin: 6px 0 0;
   font-size: 12.5px;
+  color: var(--rka-muted);
 }
 
 .rka-header-actions {
   display: flex;
-  gap: 6px;
+  flex: none;
   align-items: center;
+  gap: 6px;
+}
+
+.rka-icon-btn,
+.rka-text-btn {
+  display: inline-grid;
+  place-items: center;
+  height: 32px;
+  border: 1px solid var(--rka-line);
+  background: transparent;
+  color: var(--rka-muted);
+  cursor: pointer;
+  transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
 }
 
 .rka-icon-btn {
-  display: inline-grid;
-  place-items: center;
-  min-width: 32px;
-  height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--rka-line);
-  border-radius: var(--rka-radius-sm);
-  background: transparent;
-  color: var(--rka-muted);
-  font: 500 12px/1 var(--rka-font);
-  cursor: pointer;
+  width: 32px;
 }
 
-.rka-icon-btn:hover:not(:disabled) {
+.rka-text-btn {
+  padding: 0 10px;
+  font: 600 10px/1 var(--rka-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.rka-icon-btn:hover,
+.rka-text-btn:hover:not(:disabled) {
+  border-color: var(--rka-line-accent);
+  background: #19372d;
   color: var(--rka-ink);
-  background: var(--rka-surface-2);
 }
 
-.rka-icon-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.rka-text-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* ---------- Conversation ---------- */
 
 .rka-log {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--rka-line) transparent;
   overscroll-behavior: contain;
+  padding: 18px 20px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rka-line-strong) transparent;
+}
+
+.rka-log:focus {
+  outline: none;
 }
 
 .rka-empty {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  display: grid;
+  gap: 0;
 }
 
 .rka-greeting {
   margin: 0;
-  padding: 14px;
-  border: 1px solid var(--rka-line);
-  border-radius: var(--rka-radius-sm);
-  background: var(--rka-surface);
-  color: var(--rka-ink);
-  font-size: 14px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--rka-text);
 }
 
-.rka-empty-label {
-  margin: 6px 0 0;
-  color: var(--rka-muted);
-  font: 600 10.5px/1 var(--rka-mono);
-  letter-spacing: 0.12em;
+.rka-empty-label,
+.rka-meta {
+  margin: 22px 0 10px;
+  font: 600 10px/1 var(--rka-mono);
+  letter-spacing: 0.18em;
   text-transform: uppercase;
+  color: var(--rka-label);
 }
 
 .rka-suggestions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rka-line);
 }
 
 .rka-chip {
+  display: grid;
+  grid-template-columns: 26px 1fr 14px;
+  align-items: center;
+  gap: 10px;
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--rka-line);
-  border-radius: var(--rka-radius-sm);
+  padding: 13px 2px;
+  border: 0;
+  border-bottom: 1px solid var(--rka-line);
   background: transparent;
-  color: var(--rka-ink);
-  font: 500 13.5px/1.35 var(--rka-font);
+  color: var(--rka-text);
   text-align: left;
+  font: 500 13px/1.4 var(--rka-font);
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+  transition: color 160ms ease, padding 200ms var(--rka-ease), background-color 160ms ease;
 }
 
-.rka-chip::before {
-  content: "→";
-  margin-right: 8px;
-  color: var(--rka-accent);
+.rka-chip-n {
+  font: 500 12px/1 var(--rka-mono);
+  color: #6d8c80;
+  transition: color 160ms ease;
 }
 
-.rka-root[data-theme="graphguard"] .rka-chip::before {
-  content: "§";
-  color: var(--rka-accent-2);
-}
-
-.rka-root[data-theme="sentinance"] .rka-chip::before {
-  content: "◆";
-  font-size: 10px;
-  vertical-align: 1px;
+.rka-chip svg {
+  color: #6d8c80;
+  transition: color 160ms ease, transform 200ms var(--rka-ease);
 }
 
 .rka-chip:hover {
-  background: var(--rka-surface);
-  border-color: color-mix(in srgb, var(--rka-accent) 45%, transparent);
-  transform: translateX(2px);
+  padding-left: 8px;
+  background: rgba(149, 230, 188, 0.04);
+  color: var(--rka-ink);
+}
+
+.rka-chip:hover .rka-chip-n,
+.rka-chip:hover svg {
+  color: var(--rka-accent);
+}
+
+.rka-chip:hover svg {
+  transform: translate(2px, -2px);
 }
 
 .rka-msg {
-  max-width: 100%;
-  font-size: 14px;
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  animation: rka-msg-in 260ms var(--rka-ease);
+}
+
+@keyframes rka-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .rka-msg p {
@@ -394,368 +419,369 @@
 }
 
 .rka-msg-user {
-  align-self: flex-end;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.rka-msg-user p {
   max-width: 86%;
-  padding: 9px 13px;
-  border-radius: var(--rka-radius-sm);
-  background: color-mix(in srgb, var(--rka-accent) 16%, var(--rka-surface));
-  border: 1px solid color-mix(in srgb, var(--rka-accent) 30%, transparent);
+  padding: 10px 14px;
+  border: 1px solid var(--rka-line-accent);
+  background: #19372d;
+  color: var(--rka-ink);
   overflow-wrap: anywhere;
 }
 
 .rka-msg-assistant {
-  align-self: stretch;
-  padding: 12px 14px;
-  border: 1px solid var(--rka-line);
-  border-radius: var(--rka-radius-sm);
-  background: var(--rka-surface);
+  padding-left: 14px;
+  border-left: 2px solid var(--rka-line-strong);
+  color: var(--rka-text);
 }
 
-.rka-root[data-theme="graphguard"] .rka-msg-assistant {
-  border-left: 2px solid var(--rka-accent-2);
+.rka-msg-assistant .rka-meta {
+  margin: 0 0 8px;
+  color: var(--rka-accent);
 }
 
 .rka-rich {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   overflow-wrap: anywhere;
+}
+
+.rka-rich > * + * {
+  margin-top: 10px;
 }
 
 .rka-rich ul,
 .rka-rich ol {
-  margin: 0;
+  margin: 10px 0 0;
   padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+}
+
+.rka-rich li + li {
+  margin-top: 6px;
 }
 
 .rka-rich li::marker {
-  color: var(--rka-accent);
+  color: #6d8c80;
 }
 
 .rka-rich strong {
   color: var(--rka-ink);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .rka-rich code {
   padding: 1px 5px;
-  border-radius: 4px;
+  border: 1px solid var(--rka-line);
   background: var(--rka-surface-2);
-  font: 12.5px var(--rka-mono);
+  font: 12px/1.4 var(--rka-mono);
+  color: var(--rka-accent-hi);
 }
 
-.rka-rich a {
-  color: var(--rka-accent);
+.rka-rich a:not(.rka-cite) {
+  color: var(--rka-accent-hi);
+  text-decoration: underline;
+  text-decoration-color: var(--rka-line-accent);
+  text-underline-offset: 3px;
 }
 
 .rka-subhead {
-  font-weight: 650;
+  font-weight: 600;
+  color: var(--rka-ink);
 }
 
 .rka-cite {
   display: inline-grid;
   place-items: center;
-  min-width: 17px;
-  height: 17px;
-  margin: 0 1px;
+  min-width: 18px;
+  height: 16px;
+  margin: 0 1px 0 3px;
   padding: 0 4px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--rka-accent) 18%, transparent);
-  color: var(--rka-accent) !important;
-  font: 600 10.5px/1 var(--rka-mono);
+  border: 1px solid var(--rka-line-accent);
+  background: rgba(149, 230, 188, 0.08);
+  color: var(--rka-accent-hi);
+  font: 600 10px/1 var(--rka-mono);
   text-decoration: none;
-  vertical-align: 2px;
+  vertical-align: 1px;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .rka-cite:hover {
   background: var(--rka-accent);
-  color: var(--rka-accent-ink) !important;
+  color: var(--rka-accent-ink);
 }
 
 .rka-mode {
-  margin-top: 8px !important;
-  color: var(--rka-muted);
-  font: 500 11px/1.3 var(--rka-mono);
+  margin-top: 10px !important;
+  font-size: 11.5px;
+  color: var(--rka-accent-2);
 }
 
+/* Sources */
+
 .rka-sources {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--rka-line);
+  margin-top: 12px;
 }
 
 .rka-sources-toggle {
-  padding: 2px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
   border: 0;
-  background: none;
+  background: transparent;
   color: var(--rka-muted);
-  font: 600 11.5px/1.2 var(--rka-mono);
-  letter-spacing: 0.04em;
+  font: 600 10px/1 var(--rka-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
   cursor: pointer;
 }
 
 .rka-sources-toggle:hover {
-  color: var(--rka-ink);
+  color: var(--rka-accent-hi);
+}
+
+.rka-sources-caret {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 200ms var(--rka-ease);
+}
+
+.rka-sources-toggle[aria-expanded="true"] .rka-sources-caret {
+  transform: rotate(45deg) translate(-2px, -1px);
 }
 
 .rka-source-list {
-  list-style: none;
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  list-style: none;
+  border-top: 1px solid var(--rka-line);
 }
 
 .rka-source-list a {
-  display: flex;
-  gap: 8px;
-  padding: 7px 8px;
-  border-radius: 6px;
-  color: inherit;
+  display: grid;
+  grid-template-columns: 22px 1fr 14px;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--rka-line);
+  color: var(--rka-text);
   text-decoration: none;
-  background: var(--rka-bg);
+  transition: background-color 160ms ease;
 }
 
 .rka-source-list a:hover {
-  background: var(--rka-surface-2);
+  background: rgba(149, 230, 188, 0.04);
+}
+
+.rka-source-list a svg {
+  margin-top: 2px;
+  color: #6d8c80;
+}
+
+.rka-source-list a:hover svg {
+  color: var(--rka-accent);
 }
 
 .rka-source-n {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--rka-accent) 18%, transparent);
+  font: 600 11px/1.5 var(--rka-mono);
   color: var(--rka-accent);
-  font: 600 10.5px/1 var(--rka-mono);
 }
 
 .rka-source-text {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  gap: 2px;
   min-width: 0;
-  font-size: 12px;
-  line-height: 1.35;
 }
 
 .rka-source-project {
-  color: var(--rka-accent);
-  font: 600 10px/1.3 var(--rka-mono);
-  letter-spacing: 0.1em;
+  font: 600 9.5px/1.4 var(--rka-mono);
+  letter-spacing: 0.16em;
   text-transform: uppercase;
+  color: var(--rka-label);
 }
 
 .rka-source-title {
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--rka-ink);
+  overflow-wrap: anywhere;
 }
 
 .rka-source-heading {
+  font-size: 11.5px;
   color: var(--rka-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
-.rka-msg-error {
-  border-color: color-mix(in srgb, #f87171 45%, transparent);
-  background: color-mix(in srgb, #f87171 8%, var(--rka-surface));
-}
-
-.rka-error {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-}
-
-.rka-retry {
-  padding: 6px 10px;
-  border: 1px solid var(--rka-line);
-  border-radius: var(--rka-radius-sm);
-  background: var(--rka-surface-2);
-  color: var(--rka-ink);
-  font: 600 12px/1 var(--rka-font);
-  cursor: pointer;
-}
-
-/* ---------- Thinking state (themed) ---------- */
-
-.rka-msg-assistant[role="status"] {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+/* Thinking: an indeterminate route line, like the opening screen's loader. */
+.rka-msg-thinking {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0 4px 14px;
 }
 
 .rka-thinking {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 18px;
+  position: relative;
+  display: block;
+  width: 140px;
+  height: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .rka-thinking span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--rka-accent);
-  opacity: 0.25;
-  animation: rka-stop 1.25s ease-in-out infinite;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 45%;
+  background: linear-gradient(90deg, #4f7466, var(--rka-accent-hi));
+  animation: rka-scan 1.1s var(--rka-ease) infinite;
 }
 
-.rka-thinking span:nth-child(2) { animation-delay: 0.12s; }
-.rka-thinking span:nth-child(3) { animation-delay: 0.24s; }
-.rka-thinking span:nth-child(4) { animation-delay: 0.36s; }
-.rka-thinking span:nth-child(5) { animation-delay: 0.48s; }
-
-@keyframes rka-stop {
-  0%,
-  100% {
-    opacity: 0.25;
-    transform: none;
+@keyframes rka-scan {
+  from {
+    transform: translateX(-100%);
   }
-  40% {
-    opacity: 1;
-    transform: scale(1.25);
-  }
-}
-
-/* GraphGuard: square evidence nodes. */
-.rka-root[data-theme="graphguard"] .rka-thinking span {
-  border-radius: 1px;
-  background: var(--rka-accent);
-}
-
-.rka-root[data-theme="graphguard"] .rka-thinking span:nth-child(3) {
-  background: var(--rka-accent-2);
-}
-
-/* Sentinance: a rising signal meter. */
-.rka-root[data-theme="sentinance"] .rka-thinking span {
-  width: 4px;
-  height: 18px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, var(--rka-accent-2), var(--rka-accent));
-  transform-origin: bottom;
-  animation-name: rka-bar;
-}
-
-@keyframes rka-bar {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scaleY(0.3);
-  }
-  45% {
-    opacity: 1;
-    transform: scaleY(1);
+  to {
+    transform: translateX(240%);
   }
 }
 
 .rka-thinking-label {
-  color: var(--rka-muted);
-  font: 500 12.5px/1.2 var(--rka-mono);
+  font: 600 10px/1 var(--rka-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--rka-label);
+}
+
+/* Errors */
+
+.rka-msg-error {
+  border-left-color: var(--rka-accent-2);
+}
+
+.rka-meta-error {
+  color: var(--rka-accent-2) !important;
+  margin: 0 0 8px !important;
+}
+
+.rka-retry {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--rka-line-accent);
+  background: transparent;
+  color: var(--rka-accent-hi);
+  font: 600 12px/1 var(--rka-font);
+  cursor: pointer;
+}
+
+.rka-retry:hover:not(:disabled) {
+  background: #19372d;
+  color: var(--rka-ink);
+}
+
+.rka-retry:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* ---------- Composer ---------- */
 
 .rka-form {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 12px 12px 6px;
-  border-top: 1px solid var(--rka-line);
-  background: var(--rka-surface);
+  align-items: stretch;
+  gap: 0;
+  margin: 8px 16px 0;
+  border: 1px solid var(--rka-line-strong);
+  background: var(--rka-surface-2);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.rka-form:focus-within {
+  border-color: var(--rka-accent);
+  box-shadow: 0 0 0 3px rgba(149, 230, 188, 0.08);
 }
 
 .rka-input {
   flex: 1;
-  min-height: 42px;
+  min-height: 46px;
   max-height: 120px;
-  padding: 10px 12px;
-  border: 1px solid var(--rka-line);
-  border-radius: var(--rka-radius-sm);
-  background: var(--rka-bg);
+  padding: 13px 14px;
+  border: 0;
+  background: transparent;
   color: var(--rka-ink);
-  font: 400 14px/1.4 var(--rka-font);
+  font: 13.5px/1.45 var(--rka-font);
   resize: none;
   field-sizing: content;
 }
 
 .rka-input::placeholder {
-  color: var(--rka-muted);
-  opacity: 0.8;
+  color: #6d8c80;
 }
 
-.rka-input:focus {
+.rka-root .rka-input:focus-visible {
   outline: none;
-  border-color: color-mix(in srgb, var(--rka-accent) 65%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rka-accent) 15%, transparent);
 }
 
 .rka-send {
-  flex: none;
   display: grid;
+  flex: none;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 46px;
   border: 0;
-  border-radius: var(--rka-radius-sm);
+  border-left: 1px solid var(--rka-line-strong);
   background: var(--rka-accent);
   color: var(--rka-accent-ink);
   cursor: pointer;
-  transition: opacity 140ms ease, transform 140ms ease;
-}
-
-.rka-root[data-theme="sentinance"] .rka-send {
-  background: linear-gradient(135deg, var(--rka-accent), var(--rka-accent-2));
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .rka-send:hover:not(:disabled) {
-  transform: translateY(-1px);
+  background: var(--rka-accent-hi);
 }
 
 .rka-send:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+  background: transparent;
+  color: #4f7466;
+  cursor: default;
 }
 
 .rka-footnote {
   margin: 0;
-  padding: 0 14px 10px;
-  background: var(--rka-surface);
-  color: var(--rka-muted);
+  padding: 10px 18px 14px;
   font-size: 10.5px;
-  line-height: 1.35;
+  line-height: 1.5;
+  color: #6d8c80;
 }
 
 /* ---------- Small screens: bottom sheet ---------- */
 
-@media (max-width: 560px) {
-  .rka-panel {
-    right: 0;
-    left: 0;
-    bottom: 0;
-    width: 100%;
-    height: min(88dvh, 720px);
-    border-radius: var(--rka-radius) var(--rka-radius) 0 0;
+@media (max-width: 520px) {
+  .rka-root {
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
   }
 
+  .rka-root[data-open="true"] {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    gap: 0;
+  }
+
+  .rka-panel {
+    width: 100%;
+    height: min(84dvh, 640px);
+    border-width: 1px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* While the sheet is open, its own close button is enough. */
   .rka-root[data-open="true"] .rka-launcher {
     display: none;
-  }
-
-  .rka-launcher-label {
-    display: none;
-  }
-
-  .rka-launcher {
-    padding: 0 6px;
   }
 }
 
