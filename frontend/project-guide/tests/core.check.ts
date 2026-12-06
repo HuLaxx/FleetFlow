@@ -26,6 +26,7 @@ import {
   type FetchLike,
   type KnowledgeBase,
 } from "../../src/lib/project-guide/core.ts";
+import { ASSISTANT_CONFIG } from "../../src/lib/project-guide/config.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const kb = JSON.parse(
@@ -121,6 +122,31 @@ test("retrieval sends questions about Rahul to the profile", () => {
   const r = retriever.search("What did he do at Accenture?");
   assert.ok(r.profileIntent);
   assert.equal(r.results[0].chunk.project, "profile");
+});
+
+test("'how does X work' questions stay on the project, not the profile", () => {
+  // Regression: "work" used to mark a question as being about Rahul, so this
+  // suggested question was answered only from his profile.
+  const r = retriever.search("How does the Spark, dbt and Airflow lakehouse work?");
+  assert.equal(r.profileIntent, false);
+  assert.ok(r.confident);
+  assert.equal(r.results[0].chunk.project, "fleetflow");
+  assert.ok(r.results.slice(0, 3).some((x) => /lakehouse|SPARK|DBT/i.test(x.chunk.doc)));
+  assert.ok(retriever.search("Where has Rahul worked?").profileIntent);
+});
+
+test("every suggested question is answered from relevant docs", () => {
+  const expected: Record<string, string> = {
+    "How does FleetFlow plan delivery routes?": "fleetflow",
+    "How do GPS events reach the live map?": "fleetflow",
+    "How does the Spark, dbt and Airflow lakehouse work?": "fleetflow",
+    "What is Rahul's experience and background?": "profile",
+  };
+  for (const q of ASSISTANT_CONFIG.suggestions) {
+    const r = retriever.search(q);
+    assert.ok(r.confident, q);
+    assert.equal(r.results[0].chunk.project, expected[q] ?? "fleetflow", q);
+  }
 });
 
 test("retrieval diversifies across documents", () => {
