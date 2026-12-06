@@ -171,6 +171,21 @@ function Thinking() {
   );
 }
 
+function NewChatIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+      <path
+        d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"
+        stroke="currentColor"
+        strokeWidth="2"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 function ArrowIcon() {
   return (
     <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
@@ -354,6 +369,9 @@ export function ProjectGuide() {
       {open && (
         <div id={panelId} className="rka-panel" role="dialog" aria-modal="false" aria-labelledby={titleId} onKeyDown={onPanelKeyDown}>
           <header className="rka-header">
+            <span className="rka-avatar" aria-hidden="true">
+              <SparkIcon />
+            </span>
             <div className="rka-header-text">
               <p className="rka-eyebrow">
                 <span className="rka-dot" aria-hidden="true" />
@@ -366,8 +384,15 @@ export function ProjectGuide() {
             </div>
             <div className="rka-header-actions">
               {messages.length > 0 && (
-                <button type="button" className="rka-text-btn" onClick={() => setMessages([])} disabled={pending}>
-                  New chat
+                <button
+                  type="button"
+                  className="rka-icon-btn"
+                  onClick={() => setMessages([])}
+                  disabled={pending}
+                  aria-label="New chat"
+                  title="New chat"
+                >
+                  <NewChatIcon />
                 </button>
               )}
               <button type="button" className="rka-icon-btn" onClick={close} aria-label="Close project guide">
