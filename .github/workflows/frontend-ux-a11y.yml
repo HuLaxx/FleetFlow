@@ -119,10 +119,10 @@ jobs:
           python3 e2e/ci/render_ux_report.py \
             --playwright "$RUNNER_TEMP/playwright.json" \
             --axe "$RUNNER_TEMP/axe-report.jsonl" \
-            --log "$RUNNER_TEMP/all.log" \
+            --log "$RUNNER_TEMP/all.log" --logdir "$RUNNER_TEMP" \
             --run-url "$RUN_URL" --sha "$SHA" \
             --steps "install=${{ steps.install.outcome }}" "typecheck=${{ steps.typecheck.outcome }}" \
-                    "lint=${{ steps.lint.outcome }}" "build-and-serve=${{ steps.serve.outcome }}" \
+                    "lint=${{ steps.lint.outcome }}" "build=${{ steps.serve.outcome }}" \
                     "tests=${{ steps.tests.outcome }}" \
             > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"

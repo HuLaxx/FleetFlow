@@ -7,10 +7,9 @@ import { expect, test, type Page } from '@playwright/test';
  * axe-core is not a frontend dependency: CI installs a pinned copy outside the
  * lockfile and passes its path in AXE_SOURCE. Without it the audit is skipped.
  *
- * GATED pages must have zero "serious" or "critical" violations: they are the
- * pages this accessibility pass changed (dashboard in every data state, 404).
- * REPORTED pages are audited and written to the summary so the remaining work
- * is visible, but they do not fail the run.
+ * Every audited page (the dashboard in its offline, data and empty states,
+ * the 404 page and the six public pages) must have zero "serious" or
+ * "critical" violations. Moderate and minor findings are reported only.
  */
 
 const AXE_SOURCE = process.env.AXE_SOURCE;
@@ -125,10 +124,10 @@ for (const [name, path] of [
   ['Tech stack', '/tech-stack'],
   ['Portfolio', '/portfolio'],
 ] as const) {
-  test(`report: ${name} (${path})`, async ({ page }) => {
+  test(`${name} (${path}) has no serious or critical violations`, async ({ page }) => {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     await settle(page);
-    const entry = await audit(page, name, path, false);
-    test.info().annotations.push({ type: 'axe', description: `${blocking(entry).length} serious/critical rule(s)` });
+    const entry = await audit(page, name, path, true);
+    expect(blocking(entry), JSON.stringify(blocking(entry), null, 2)).toEqual([]);
   });
 }

@@ -102,7 +102,7 @@ def render(args) -> str:
         out.append(
             f"**Playwright:** {counts.get('passed', 0)} passed, {counts.get('failed', 0)} failed, "
             f"{counts.get('flaky', 0)} flaky, {counts.get('skipped', 0)} skipped{secs} "
-            "(Chromium, `next dev`, no FastAPI running; fixtures are synthetic)."
+            "(Chromium against the `next build` standalone server, no FastAPI running; fixtures are synthetic)."
         )
         out.append("")
         out.append("| Spec | Test | Result | Time (s) |\n| :--- | :--- | :--- | ---: |")
@@ -120,20 +120,29 @@ def render(args) -> str:
     if axe:
         out.append("### axe-core WCAG 2.1 A/AA audit")
         out.append("")
-        out.append("Gated pages must have 0 serious/critical violations; reported pages are informational.")
+        out.append("Every page must have 0 serious/critical violations; moderate and minor findings are informational.")
         out.append("")
         out.append("| Page | Gate | Serious + critical | Moderate + minor | Rules |\n| :--- | :--- | ---: | ---: | :--- |")
         for page in axe:
             violations = page.get("violations", [])
             hi = [v for v in violations if v.get("impact") in ("serious", "critical")]
             lo = [v for v in violations if v.get("impact") not in ("serious", "critical")]
-            rules = ", ".join(f"`{v['id']}` ({v.get('impact')}, {v.get('nodes')})" for v in violations) or "none"
+            rules = ", ".join(
+                f"`{v['id']}` ({v.get('impact')}, {v.get('nodes')}: {'; '.join(v.get('targets', [])[:3])})"
+                for v in violations
+            ) or "none"
             out.append(
                 f"| {page['name']} (`{page['path']}`) | {'gated' if page.get('gated') else 'report'} "
                 f"| {len(hi)} | {len(lo)} | {rules} |"
             )
         out.append("")
 
+    if args.logdir:
+        for name in failed_steps:
+            step_tail = tail(str(Path(args.logdir) / f"{name}.log"), 60)
+            if step_tail:
+                out.append(f"<details open><summary>{name}: log tail (last 60 lines)</summary>\n")
+                out.append("```text\n" + step_tail.replace("```", "ʼʼʼ") + "\n```\n</details>\n")
     log_tail = tail(args.log)
     if not ok and log_tail:
         out.append("<details open><summary>Log tail (last 80 lines)</summary>\n")
@@ -146,6 +155,7 @@ def main() -> None:
     parser.add_argument("--playwright")
     parser.add_argument("--axe")
     parser.add_argument("--log")
+    parser.add_argument("--logdir", help="directory with <step>.log files; failed steps get their own tail")
     parser.add_argument("--run-url", default="")
     parser.add_argument("--sha", default="unknown")
     parser.add_argument("--steps", nargs="*", default=[])
