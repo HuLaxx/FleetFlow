@@ -1,0 +1,312 @@
+name: Warehouse portability
+
+# Proves that the dbt_warehouse models give the same gold tables on DuckDB and on Snowflake.
+#   unit      - unit tests of data-engineering/warehouse_portability, ruff/black, and the
+#               source portability lint over every model and test.
+#   emulated  - same synthetic silver data built twice: dbt-duckdb, and dbt-snowflake against a
+#               local fakesnow server (Snowflake wire protocol and SQL dialect, executed on
+#               DuckDB). Full build + incremental re-run, compiled SQL parsed as Snowflake by
+#               sqlglot, then every gold table compared row by row.
+#   live      - the same against a real Snowflake account, only when SNOWFLAKE_* repository
+#               secrets exist; otherwise it records that it was skipped.
+#   report    - one PR comment with the results, and log tails for any job that failed.
+# No paid resources: everything except the optional live job runs on the GitHub runner.
+
+on:
+  pull_request:
+    paths:
+      - "data-engineering/warehouse_portability/**"
+      - "data-engineering/dbt_warehouse/**"
+      - "data-engineering/lakehouse/**"
+      - ".github/workflows/warehouse-portability.yml"
+  push:
+    branches: [main]
+    paths:
+      - "data-engineering/warehouse_portability/**"
+      - "data-engineering/dbt_warehouse/**"
+      - ".github/workflows/warehouse-portability.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: warehouse-portability-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONPATH: data-engineering
+  # Small synthetic dataset: the emulator loads through the Snowflake connector row by row.
+  DAYS: "14"
+  ORDERS_PER_DAY: "300"
+  START_DATE: "2026-01-01"
+  END_DATE: "2026-01-14"
+  FAKESNOW_PORT: "64616"
+
+jobs:
+  unit:
+    name: Unit tests, ruff/black, source portability lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          set -o pipefail
+          mkdir -p ci-logs/unit
+          python -m pip install "pytest==8.3.4" "pytest-cov==6.0.0" "pandas==2.2.3" "pyarrow==17.0.0" \
+            "sqlglot==30.35.0" "snowflake-connector-python==5.2.0" "ruff==0.16.9" "black==26.5.1" \
+            2>&1 | tail -n 5 | tee ci-logs/unit/install.log
+      - name: ruff + black
+        working-directory: data-engineering
+        run: |
+          set -o pipefail
+          { ruff check --line-length 120 --select E,F,W,I,B,UP warehouse_portability \
+            && black --line-length 120 --check warehouse_portability ; } 2>&1 | tee ../ci-logs/unit/ruff.log
+      - name: Unit tests with coverage
+        run: |
+          set -o pipefail
+          python -m pytest data-engineering/warehouse_portability/tests -v -rs \
+            --cov=data-engineering/warehouse_portability --cov-branch --cov-report=term \
+            2>&1 | tee ci-logs/unit/pytest.log
+          # The sqlglot, pyarrow and connector tests must run in CI, not be skipped.
+          ! grep -q "SKIPPED" ci-logs/unit/pytest.log
+      - name: Source portability lint (models, tests)
+        run: |
+          set -o pipefail
+          python -m warehouse_portability.lint data-engineering/dbt_warehouse \
+            --json-out ci-logs/unit/lint_source.json 2>&1 | tee ci-logs/unit/lint_source.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-logs-unit
+          path: ci-logs/
+          retention-days: 14
+
+  emulated:
+    name: DuckDB vs Snowflake emulator, row-level parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      LOGS: ci-logs/emulated
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install (two virtualenvs so dbt-duckdb and dbt-snowflake + fakesnow resolve independently)
+        run: |
+          set -o pipefail
+          mkdir -p "$LOGS"
+          python -m venv .venv-duck
+          .venv-duck/bin/pip install "pyspark==3.5.3" "pandas==2.2.3" "numpy<2" "dbt-duckdb==1.9.1" "duckdb==1.1.3" \
+            2>&1 | tail -n 3 | tee "$LOGS/install.log"
+          python -m venv .venv-sf
+          .venv-sf/bin/pip install -r data-engineering/warehouse_portability/requirements-snowflake.txt \
+            2>&1 | tail -n 3 | tee -a "$LOGS/install.log"
+          { echo "## .venv-sf"; .venv-sf/bin/pip freeze | grep -iE "^(fakesnow|dbt-|snowflake-connector|sqlglot|duckdb)"; } \
+            | tee "$LOGS/versions.txt"
+
+      - name: Synthetic silver (generate -> quality gate -> Spark)
+        run: |
+          set -o pipefail
+          {
+            .venv-duck/bin/python -m lakehouse.generate --out data/lakehouse --start-date "$START_DATE" \
+              --days "$DAYS" --orders-per-day "$ORDERS_PER_DAY"
+            .venv-duck/bin/python -m lakehouse.quality --root data/lakehouse --min-pass-rate 0.95
+            .venv-duck/bin/python -m lakehouse.spark_job --root data/lakehouse --start-date "$START_DATE" --end-date "$END_DATE"
+          } 2>&1 | tee "$LOGS/silver.log"
+          python - <<'EOF'
+          import json, os
+          spark = json.load(open("data/lakehouse/spark_run_summary.json"))
+          json.dump({"days": int(os.environ["DAYS"]), "orders_per_day": int(os.environ["ORDERS_PER_DAY"]),
+                     "silver_fact_rows": spark["rows"]["deliveries_total_in_silver"]},
+                    open(os.environ["LOGS"] + "/dataset.json", "w"))
+          EOF
+
+      - name: dbt build on DuckDB, export gold to Parquet
+        working-directory: data-engineering/dbt_warehouse
+        run: |
+          set -o pipefail
+          start=$(date +%s.%N)
+          ../../.venv-duck/bin/dbt build --profiles-dir . --target duckdb 2>&1 | tee "../../$LOGS/dbt_duckdb.log"
+          end=$(date +%s.%N)
+          echo "{\"dbt_duckdb_seconds\": $(python -c "print(round($end - $start, 2))")}" > ../../$LOGS/timing_duck.json
+          ../../.venv-duck/bin/python - <<'EOF' 2>&1 | tee -a "../../$LOGS/dbt_duckdb.log"
+          import duckdb, pathlib
+          out = pathlib.Path("../../data/lakehouse/gold_duckdb"); out.mkdir(parents=True, exist_ok=True)
+          con = duckdb.connect("../../data/lakehouse/warehouse.duckdb", read_only=True)
+          for t in ["dim_date", "dim_depot", "dim_vehicle", "dim_driver", "dim_customer",
+                    "fct_deliveries", "fct_daily_depot_kpis"]:
+              con.execute(f"copy (select * from main.{t}) to '{out}/{t}.parquet' (format parquet)")
+              print("exported", t, con.execute(f"select count(*) from main.{t}").fetchone()[0])
+          EOF
+
+      - name: Start the fakesnow server
+        run: |
+          nohup .venv-sf/bin/fakesnow -s -p "$FAKESNOW_PORT" > "$LOGS/fakesnow.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if (echo > "/dev/tcp/127.0.0.1/$FAKESNOW_PORT") 2>/dev/null; then echo "fakesnow up after ${i}s"; exit 0; fi
+            sleep 1
+          done
+          echo "fakesnow did not start"; cat "$LOGS/fakesnow.log"; exit 1
+
+      - name: Load silver into the emulator's SILVER schema (Snowflake connector)
+        run: |
+          set -o pipefail
+          .venv-sf/bin/python -m warehouse_portability.snowflake_load --silver-dir data/lakehouse/silver \
+            --target emulator --json-out "$LOGS/load.json" 2>&1 | tee "$LOGS/load.log"
+
+      - name: dbt-snowflake build (full, then incremental re-run)
+        working-directory: data-engineering/dbt_warehouse
+        run: |
+          set -o pipefail
+          dbt=../../.venv-sf/bin/dbt
+          t0=$(date +%s.%N)
+          $dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf 2>&1 | tee "../../$LOGS/dbt_sf_full.log"
+          t1=$(date +%s.%N)
+          $dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf 2>&1 | tee "../../$LOGS/dbt_sf_incremental.log"
+          t2=$(date +%s.%N)
+          python - <<EOF
+          import json
+          t = json.load(open("../../$LOGS/timing_duck.json"))
+          t.update({"dbt_sf_full_seconds": round($t1 - $t0, 2), "dbt_sf_incremental_seconds": round($t2 - $t1, 2)})
+          json.dump(t, open("../../$LOGS/timing.json", "w"))
+          EOF
+
+      - name: Parse the compiled Snowflake SQL with sqlglot
+        run: |
+          set -o pipefail
+          .venv-sf/bin/python -m warehouse_portability.lint data-engineering/dbt_warehouse \
+            --compiled data-engineering/dbt_warehouse/target-sf/compiled --dialect snowflake \
+            --json-out "$LOGS/lint_compiled.json" 2>&1 | tee "$LOGS/lint_compiled.log"
+
+      - name: Row-level parity, DuckDB gold vs emulator gold
+        run: |
+          set -o pipefail
+          .venv-sf/bin/python -m warehouse_portability.parity --duckdb-dir data/lakehouse/gold_duckdb \
+            --target emulator --json-out "$LOGS/parity.json" 2>&1 | tee "$LOGS/parity.log"
+
+      - name: Keep the fakesnow log
+        if: always()
+        run: tail -n 200 "$LOGS/fakesnow.log" > "$LOGS/fakesnow_tail.log" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-logs-emulated
+          path: ci-logs/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: portability-data
+          path: |
+            data/lakehouse/silver/
+            data/lakehouse/gold_duckdb/
+          retention-days: 3
+
+  live:
+    name: Live Snowflake (only with repository secrets)
+    needs: emulated
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LOGS: ci-logs/live
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+      SNOWFLAKE_ROLE: ${{ secrets.SNOWFLAKE_ROLE }}
+      SNOWFLAKE_WAREHOUSE: ${{ secrets.SNOWFLAKE_WAREHOUSE }}
+      SNOWFLAKE_DATABASE: FLEETFLOW_CI
+      SNOWFLAKE_SCHEMA: ANALYTICS
+    steps:
+      - name: Are Snowflake credentials configured?
+        id: creds
+        run: |
+          mkdir -p "$LOGS"
+          if [ -n "$SNOWFLAKE_ACCOUNT" ] && [ -n "$SNOWFLAKE_USER" ] && [ -n "$SNOWFLAKE_PASSWORD" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipped: no SNOWFLAKE_ACCOUNT / SNOWFLAKE_USER / SNOWFLAKE_PASSWORD repository secrets, so nothing ran on a real Snowflake account." \
+              | tee "$LOGS/status.txt"
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.creds.outputs.configured == 'true'
+      - uses: actions/setup-python@v5
+        if: steps.creds.outputs.configured == 'true'
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        if: steps.creds.outputs.configured == 'true'
+        with:
+          name: portability-data
+          path: data/lakehouse
+      - name: Install
+        if: steps.creds.outputs.configured == 'true'
+        run: |
+          set -o pipefail
+          pip install -r data-engineering/warehouse_portability/requirements-snowflake.txt 2>&1 | tail -n 3 \
+            | tee "$LOGS/install.log"
+      - name: Load silver, dbt build twice, parity
+        if: steps.creds.outputs.configured == 'true'
+        run: |
+          set -o pipefail
+          python -m warehouse_portability.snowflake_load --silver-dir data/lakehouse/silver --target live \
+            --database "$SNOWFLAKE_DATABASE" --json-out "$LOGS/load.json" 2>&1 | tee "$LOGS/load.log"
+          cd data-engineering/dbt_warehouse
+          dbt build --profiles-dir . --target snowflake 2>&1 | tee "../../$LOGS/dbt_sf_full.log"
+          dbt build --profiles-dir . --target snowflake 2>&1 | tee "../../$LOGS/dbt_sf_incremental.log"
+          cd ../..
+          python -m warehouse_portability.parity --duckdb-dir data/lakehouse/gold_duckdb --target live \
+            --database "$SNOWFLAKE_DATABASE" --json-out "$LOGS/parity.json" 2>&1 | tee "$LOGS/parity.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-logs-live
+          path: ci-logs/
+          retention-days: 14
+
+  report:
+    name: PR comment
+    needs: [unit, emulated, live]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: ci-logs-*
+          path: ci-logs
+          merge-multiple: true
+      - name: Build report
+        env:
+          JOB_RESULTS: >-
+            {"unit": "${{ needs.unit.result }}", "emulated": "${{ needs.emulated.result }}",
+             "live": "${{ needs.live.result }}"}
+        run: python -m warehouse_portability.ci_report --logs-dir ci-logs --out ci-logs/report.md
+      - name: Comment on the PR
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --body-file ci-logs/report.md

@@ -1,0 +1,10 @@
+# Exact versions verified in CI (warehouse-portability.yml, PR #40). Without pins, pip resolved
+# dbt-snowflake 1.12.6 to the pre-release dbt-core 1.13.0b1; it is pinned here as tested, so the
+# build is reproducible. Bump deliberately and let the parity gate confirm.
+dbt-snowflake==1.12.6
+dbt-core==1.13.0b1
+snowflake-connector-python==5.2.0
+fakesnow[server]==0.13.2
+sqlglot==30.35.0
+pandas>=2.2,<3
+pyarrow>=17
