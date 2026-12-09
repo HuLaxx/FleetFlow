@@ -1,42 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, Github } from "lucide-react";
+import { useApiHealth } from "@/hooks/use-api-health";
 
 export function DemoNotice() {
-  const [isLive, setIsLive] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-
-    const checkHealth = async () => {
-      try {
-        const res = await fetch("/api/health", { cache: "no-store" });
-        if (!res.ok) {
-          throw new Error("health check failed");
-        }
-        const data = await res.json().catch(() => ({}));
-        if (active) {
-          setIsLive(data?.status ? data.status !== "unhealthy" : true);
-        }
-      } catch {
-        if (active) {
-          setIsLive(false);
-        }
-      }
-    };
-
-    checkHealth();
-    const interval = setInterval(checkHealth, 15000);
-
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, []);
+  // Shared, polled /api/health probe: "checking" renders as offline styling
+  // so the notice never claims the API is reachable before it has been verified.
+  const isLive = useApiHealth() === "online";
 
   return (
     <div
+      role="status"
+      aria-live="polite"
+      data-testid="demo-api-status"
       className={`bg-gradient-to-r ${
         isLive
           ? "from-emerald-900/40 via-emerald-800/30 to-emerald-900/40 border-emerald-500/40"
@@ -57,9 +33,9 @@ export function DemoNotice() {
             )}
           </div>
           <div>
-            <h3 className={`${isLive ? "text-emerald-200" : "text-amber-200"} font-bold`}>
+            <h2 className={`${isLive ? "text-emerald-200" : "text-amber-200"} font-bold`}>
               {isLive ? "Seeded Demo · API reachable" : "Seeded Demo · API offline"}
-            </h3>
+            </h2>
             <p className={`${isLive ? "text-emerald-300/70" : "text-amber-300/70"} text-xs`}>
               {isLive ? "API health is reachable; this map still uses fixtures" : "Sample vehicles, routes and stops; not real GPS"}
             </p>

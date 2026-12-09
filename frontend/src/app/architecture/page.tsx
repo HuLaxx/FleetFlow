@@ -123,6 +123,7 @@ export default function ArchitecturePage() {
     return (
         <div className="ff-v2 min-h-screen">
             <SiteHeader />
+            <main id="main-content" tabIndex={-1}>
 
             <PageHero
                 width="7xl"
@@ -251,6 +252,8 @@ export default function ArchitecturePage() {
                     </Link>
                 </div>
             </section>
+
+            </main>
 
             <SiteFooter />
         </div>
