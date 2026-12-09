@@ -6,10 +6,7 @@ import {
     Truck,
     Clock,
     MapPin,
-    Phone,
     Star,
-    CheckCircle,
-    Circle,
     ArrowRight,
     Zap
 } from 'lucide-react';

@@ -233,7 +233,7 @@ export default function DemoPage() {
   return (
     <div className="relative z-10 min-h-screen bg-[#0c1317] text-[#edf2ef]">
       <SiteHeader />
-      <main className="mx-auto max-w-[1560px] px-4 pb-20 pt-32 md:px-8 md:pt-36">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-[1560px] px-4 pb-20 pt-32 md:px-8 md:pt-36">
         <div className="mb-9 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
             <div className="mb-5 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[.24em] text-[#8dbaa9]">
