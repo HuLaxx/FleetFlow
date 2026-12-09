@@ -1,169 +1,195 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Clock, MapPin, AlertTriangle, Filter } from 'lucide-react';
+import { Clock, MapPin, AlertTriangle, RefreshCw } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useOrderUpdates } from '@/hooks/use-websocket';
 import { trpc } from '@/lib/trpc';
+import { describeQueryError, resolvePanelState } from '@/lib/ui-state';
+import { EmptyState, ErrorState, LoadingState } from '@/components/ui/async-state';
 
 const statusConfig = {
-    pending: { label: 'Pending', color: 'bg-stone-500', borderColor: 'border-stone-500' },
-    assigned: { label: 'Assigned', color: 'bg-teal-600', borderColor: 'border-teal-600' },
-    in_transit: { label: 'In Transit', color: 'bg-emerald-600', borderColor: 'border-emerald-600' },
-    delayed: { label: 'Delayed', color: 'bg-red-800', borderColor: 'border-red-800' },
-    delivered: { label: 'Delivered', color: 'bg-green-600', borderColor: 'border-green-600' },
+    pending: { label: 'Pending', borderColor: 'border-stone-500', badge: 'bg-stone-700 text-stone-200' },
+    assigned: { label: 'Assigned', borderColor: 'border-teal-600', badge: 'bg-teal-900/40 text-teal-300' },
+    in_transit: { label: 'In Transit', borderColor: 'border-emerald-600', badge: 'bg-emerald-900/40 text-emerald-300' },
+    delayed: { label: 'Delayed', borderColor: 'border-red-800', badge: 'bg-red-900/40 text-red-300' },
+    delivered: { label: 'Delivered', borderColor: 'border-green-600', badge: 'bg-green-900/40 text-green-300' },
 } as const;
 
-export function OrdersPanel() {
-    const [filter, setFilter] = useState<string | null>(null);
+const filters = [
+    { key: 'pending', label: 'Pending', color: 'text-stone-200' },
+    { key: 'in_transit', label: 'In Transit', color: 'text-emerald-400' },
+    { key: 'delayed', label: 'Delayed', color: 'text-teal-300' },
+    { key: 'delivered', label: 'Delivered', color: 'text-green-400' },
+] as const;
 
-    // Fetch orders from tRPC (real PostgreSQL data)
-    const { data: ordersData, isLoading, refetch } = trpc.orders.getAll.useQuery({
-        limit: 50
-    });
+type FilterKey = (typeof filters)[number]['key'];
+
+export function OrdersPanel() {
+    const [filter, setFilter] = useState<FilterKey | null>(null);
+    const headingId = useId();
+
+    // Orders come from FastAPI/PostgreSQL through tRPC.
+    const query = trpc.orders.getAll.useQuery({ limit: 50 });
 
     // Listen for real-time order updates
     useOrderUpdates();
 
-    // Merge static data with live updates
-    const orders = ordersData || [];
-
-    // Apply filter
-    const filteredOrders = filter
-        ? orders.filter((o) => o.status === filter)
-        : orders;
-
-    // Calculate stats dynamically from real data
-    const stats = {
-        pending: orders.filter((o) => o.status === 'pending').length,
-        in_transit: orders.filter((o) => o.status === 'in_transit').length,
-        delayed: orders.filter((o) => o.status === 'delayed').length,
-        delivered: orders.filter((o) => o.status === 'delivered').length,
-    };
-
-    if (isLoading) {
-        return (
-            <div className="flex-1 bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-center">
-                <div className="text-stone-500">Loading orders...</div>
-            </div>
-        );
-    }
+    const orders = query.data;
+    const filteredOrders = filter && orders ? orders.filter(o => o.status === filter) : orders;
+    const state = resolvePanelState({
+        isLoading: query.isLoading,
+        isError: query.isError,
+        totalCount: orders?.length,
+        visibleCount: filteredOrders?.length,
+    });
+    const counts = Object.fromEntries(
+        filters.map(f => [f.key, orders ? orders.filter(o => o.status === f.key).length : undefined]),
+    ) as Record<FilterKey, number | undefined>;
+    const activeLabel = filters.find(f => f.key === filter)?.label;
 
     return (
-        <div className="flex-1 bg-stone-900 border border-stone-800 rounded-xl flex flex-col overflow-hidden">
-            {/* Header */}
-            <div className="p-4 border-b border-stone-800">
-                <div className="flex items-center justify-between mb-3">
-                    <h2 className="text-lg font-semibold text-stone-100">Today&apos;s Orders</h2>
+        <section
+            aria-labelledby={headingId}
+            aria-busy={state === 'loading'}
+            data-testid="orders-panel"
+            data-state={state}
+            className="flex min-h-[320px] flex-1 flex-col overflow-hidden rounded-xl border border-stone-800 bg-stone-900"
+        >
+            <div className="border-b border-stone-800 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                    <h2 id={headingId} className="text-lg font-semibold text-stone-100">Today&apos;s Orders</h2>
                     <button
-                        onClick={() => refetch()}
-                        className="p-1.5 hover:bg-stone-800 rounded-md transition-colors"
-                        title="Refresh orders"
+                        type="button"
+                        onClick={() => void query.refetch()}
+                        disabled={query.isFetching}
+                        aria-label="Refresh orders"
+                        className="rounded-md p-1.5 text-stone-300 transition-colors hover:bg-stone-800 hover:text-emerald-400 disabled:cursor-wait"
                     >
-                        <Filter className="w-4 h-4 text-stone-400" />
+                        <RefreshCw aria-hidden="true" className={cn('h-4 w-4', query.isFetching && 'animate-spin motion-reduce:animate-none')} />
                     </button>
                 </div>
 
-                {/* Quick Stats */}
-                <div className="grid grid-cols-4 gap-2">
-                    {[
-                        { label: 'Pending', count: stats.pending, color: 'text-stone-400' },
-                        { label: 'In Transit', count: stats.in_transit, color: 'text-emerald-500' },
-                        { label: 'Delayed', count: stats.delayed, color: 'text-teal-600' },
-                        { label: 'Delivered', count: stats.delivered, color: 'text-green-600' },
-                    ].map((stat) => (
-                        <button
-                            key={stat.label}
-                            onClick={() => setFilter(filter === stat.label.toLowerCase().replace(' ', '_') ? null : stat.label.toLowerCase().replace(' ', '_'))}
-                            className={cn(
-                                "text-center p-2 bg-stone-800/50 hover:bg-stone-800 rounded-lg transition-colors border border-transparent hover:border-stone-700",
-                                filter === stat.label.toLowerCase().replace(' ', '_') && "bg-stone-800 border-stone-600"
-                            )}
-                        >
-                            <p className={cn('text-lg font-bold', stat.color)}>{stat.count}</p>
-                            <p className="text-[10px] text-stone-500 uppercase">{stat.label}</p>
-                        </button>
-                    ))}
+                <div role="group" aria-label="Filter orders by status" className="grid grid-cols-4 gap-2">
+                    {filters.map(f => {
+                        const pressed = filter === f.key;
+                        return (
+                            <button
+                                key={f.key}
+                                type="button"
+                                aria-pressed={pressed}
+                                disabled={state === 'loading' || state === 'error'}
+                                onClick={() => setFilter(pressed ? null : f.key)}
+                                className={cn(
+                                    'rounded-lg border border-transparent bg-stone-800/50 p-2 text-center transition-colors hover:border-stone-700 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-60',
+                                    pressed && 'border-emerald-500/60 bg-stone-800',
+                                )}
+                            >
+                                <span className={cn('block text-lg font-bold', f.color)}>{counts[f.key] ?? '—'}</span>
+                                <span className="block text-[10px] uppercase text-stone-300">{f.label}</span>
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
-            {/* Orders List */}
-            <div className="flex-1 overflow-y-auto p-2 space-y-2">
-                <AnimatePresence>
-                    {filteredOrders.length === 0 ? (
-                        <div className="flex items-center justify-center h-full text-stone-500">
-                            No orders found
-                        </div>
-                    ) : (
-                        filteredOrders.map((order, index) => (
-                            <motion.div
-                                key={order.id}
-                                initial={{ opacity: 0, y: 10 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -10 }}
-                                transition={{ delay: index * 0.03 }}
-                                className={cn(
-                                    'p-3 bg-stone-800/40 hover:bg-stone-800 rounded-lg cursor-pointer transition-colors group border-l-2 border-transparent hover:border-l-emerald-500',
-                                    statusConfig[order.status as keyof typeof statusConfig]?.borderColor
-                                )}
+            <div className="flex-1 overflow-y-auto p-2">
+                {state === 'loading' && <LoadingState label="Loading orders" testId="orders-loading" />}
+                {state === 'error' && (
+                    <ErrorState
+                        testId="orders-error"
+                        title="Orders could not be loaded"
+                        message={describeQueryError(query.error)}
+                        onRetry={() => void query.refetch()}
+                        retrying={query.isFetching}
+                    />
+                )}
+                {state === 'empty' && (
+                    <EmptyState
+                        testId="orders-empty"
+                        title="No orders for today"
+                        message="The API returned no orders. Create orders through the API or load the seeded sample data."
+                    />
+                )}
+                {state === 'filtered-empty' && (
+                    <EmptyState
+                        testId="orders-filtered-empty"
+                        filtered
+                        title={`No ${activeLabel?.toLowerCase()} orders`}
+                        message="Other statuses still have orders."
+                        action={
+                            <button
+                                type="button"
+                                onClick={() => setFilter(null)}
+                                className="mt-1 rounded-md border border-stone-600 px-3 py-1 text-xs font-semibold text-stone-100 hover:border-emerald-400"
                             >
-                                <div className="flex items-start justify-between">
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-sm font-mono font-medium text-stone-100 group-hover:text-emerald-400 transition-colors">
-                                                {order.order_number || `ORD-${order.id.slice(0, 8)}`}
+                                Clear filter
+                            </button>
+                        }
+                    />
+                )}
+                {state === 'ready' && filteredOrders && (
+                    <ul aria-label={activeLabel ? `${activeLabel} orders` : 'All orders'} className="space-y-2">
+                        <AnimatePresence initial={false}>
+                            {filteredOrders.map((order, index) => {
+                                const config = statusConfig[order.status as keyof typeof statusConfig];
+                                return (
+                                    <motion.li
+                                        key={order.id}
+                                        data-testid="order-row"
+                                        initial={{ opacity: 0, y: 10 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        exit={{ opacity: 0, y: -10 }}
+                                        transition={{ delay: Math.min(index, 10) * 0.03 }}
+                                        className={cn('rounded-lg border-l-2 bg-stone-800/40 p-3', config?.borderColor ?? 'border-transparent')}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-mono text-sm font-medium text-stone-100">
+                                                        {order.order_number || `ORD-${order.id.slice(0, 8)}`}
+                                                    </span>
+                                                    {(order.priority ?? 0) > 2 && (
+                                                        <span className={cn(
+                                                            'rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase',
+                                                            (order.priority ?? 0) >= 4 ? 'bg-teal-500/15 text-teal-300' : 'bg-emerald-500/15 text-emerald-300',
+                                                        )}>
+                                                            {(order.priority ?? 0) >= 4 ? 'Urgent' : 'High'}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="mt-1 truncate text-xs text-stone-300">{order.customer?.name || 'Unknown customer'}</p>
+                                            </div>
+                                            <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-medium uppercase', config?.badge ?? 'bg-stone-700 text-stone-200')}>
+                                                {config?.label || order.status}
                                             </span>
-                                            {(order.priority ?? 0) > 2 && (
-                                                <span className={cn(
-                                                    'text-[10px] px-1.5 py-0.5 rounded uppercase font-semibold',
-                                                    (order.priority ?? 0) >= 4 ? 'bg-teal-500/10 text-teal-500' : 'bg-emerald-500/10 text-emerald-500'
-                                                )}>
-                                                    {(order.priority ?? 0) >= 4 ? 'URGENT' : 'HIGH'}
-                                                </span>
-                                            )}
                                         </div>
-                                        <p className="text-xs text-stone-400 mt-1 truncate">
-                                            {order.customer?.name || 'Unknown Customer'}
-                                        </p>
-                                    </div>
-                                    <span className={cn(
-                                        'text-[10px] px-2 py-0.5 rounded-full uppercase font-medium',
-                                        order.status === 'delayed' ? 'bg-red-900/20 text-red-500' :
-                                            order.status === 'in_transit' ? 'bg-emerald-900/20 text-emerald-500' :
-                                                order.status === 'assigned' ? 'bg-teal-900/20 text-teal-500' :
-                                                    'bg-stone-700 text-stone-400'
-                                    )}>
-                                        {statusConfig[order.status as keyof typeof statusConfig]?.label || order.status}
-                                    </span>
-                                </div>
 
-                                <div className="flex items-center gap-4 mt-2 text-xs text-stone-500">
-                                    <div className="flex items-center gap-1">
-                                        <MapPin className="w-3 h-3" />
-                                        <span className="truncate max-w-[120px]">
-                                            {order.delivery_address || 'N/A'}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-1">
-                                        <Clock className="w-3 h-3" />
-                                        <span>
-                                            {order.time_window || 'Not scheduled'}
-                                        </span>
-                                    </div>
-                                </div>
+                                        <div className="mt-2 flex items-center gap-4 text-xs text-stone-400">
+                                            <span className="flex min-w-0 items-center gap-1">
+                                                <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
+                                                <span className="max-w-[160px] truncate">{order.delivery_address || 'Address unavailable'}</span>
+                                            </span>
+                                            <span className="flex items-center gap-1">
+                                                <Clock aria-hidden="true" className="h-3 w-3 shrink-0" />
+                                                <span>{order.time_window || 'Not scheduled'}</span>
+                                            </span>
+                                        </div>
 
-                                {order.status === 'delayed' && (
-                                    <div className="flex items-center gap-1 mt-2 text-xs text-teal-500">
-                                        <AlertTriangle className="w-3 h-3" />
-                                        <span>Behind schedule</span>
-                                    </div>
-                                )}
-                            </motion.div>
-                        ))
-                    )}
-                </AnimatePresence>
+                                        {order.status === 'delayed' && (
+                                            <p className="mt-2 flex items-center gap-1 text-xs text-amber-300">
+                                                <AlertTriangle aria-hidden="true" className="h-3 w-3" />
+                                                Behind schedule
+                                            </p>
+                                        )}
+                                    </motion.li>
+                                );
+                            })}
+                        </AnimatePresence>
+                    </ul>
+                )}
             </div>
-        </div>
+        </section>
     );
 }
