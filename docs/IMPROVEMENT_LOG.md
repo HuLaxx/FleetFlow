@@ -70,3 +70,87 @@ duplicating them.
 **Not done / honest limits:** no real paging endpoint is configured; Airflow
 callbacks are tested with Airflow-shaped context objects, not a running
 Airflow; SLA values are reasonable defaults, not agreed with an operations team.
+
+## 2026-12-09 - Frontend: honest loading, empty and error states and an accessibility pass
+
+**Branch:** `improve/frontend-states-a11y-20261209` (backlog item 4) · PR #42
+
+**What changed**
+
+- `frontend/src/lib/ui-state.ts` (new, dependency-free): one resolver for
+  `loading | error | empty | filtered-empty | ready`, in which an error always
+  wins over stale data. `formatStat` never renders a made-up 0.
+  `describeQueryError` produces one plain sentence with no stack, URL or SQL.
+  The retry policy is one retry for transient errors and none for 4xx.
+- `frontend/src/components/ui/async-state.tsx` (new): shared skeleton
+  (`role=status`, `aria-busy`), error (`role=alert` + working retry) and empty
+  or filtered-empty surfaces.
+- Operator dashboard `/demo/live`:
+  - Orders, drivers and stat tiles use the new states. Before this change an
+    API outage showed "No orders found", zeros, and a hard-coded "System Online".
+  - Header status is now the real `/api/health` probe, shared with the demo
+    banner through React Query. Refresh re-fetches every query.
+  - The search box, notification bell and date picker were removed: none of
+    them was backed by a feature. Sidebar links now go to real pages.
+  - The layout is responsive. It used a fixed 12-column grid on every screen.
+- Optimization dialog: `role=dialog`/`aria-modal`, labelled fields, focus
+  moves in, Tab is trapped, Escape closes, and focus returns to the opener.
+  Errors are in plain language, with no `alert()` and no `console.log`.
+- Site-wide:
+  - a skip link and one `<main id="main-content">` per page;
+  - `aria-current`, named nav landmarks, and a mobile menu with
+    `aria-expanded`, `aria-controls` and a label;
+  - decorative icons hidden from assistive technology, and "opens in a new
+    tab" text on external links;
+  - a global `:focus-visible` ring and Framer Motion `reducedMotion="user"`;
+  - contrast fixes, and new `not-found.tsx` and `error.tsx` pages.
+- Tests:
+  - `e2e/ui-state.spec.ts`: 6 unit tests;
+  - `e2e/ui-states.spec.ts`: 7 browser tests. The offline-API test uses no
+    mocks, because no FastAPI runs in CI;
+  - `e2e/a11y-audit.spec.ts`: axe-core 4.10.3 WCAG 2.1 A/AA audit of 10 views.
+- New workflow `.github/workflows/frontend-ux-a11y.yml`: type-check, eslint on
+  the touched files, `next build` plus the standalone server, the three specs,
+  and a PR comment with per-test results, the axe table and per-step log tails.
+
+**Evidence**
+
+- Local (no network, no `node_modules`): the 6 `ui-state` unit tests passed
+  under `tsx` with a minimal `@playwright/test` shim, and `tsc --strict` was
+  clean on `ui-state.ts`. Nothing else could run locally.
+- CI, workflow `Frontend UX and accessibility`,
+  [run 48402387192](https://github.com/HuLaxx/FleetFlow/actions/runs/48402387192)
+  on commit `3caa82d` (ubuntu-24.04, Node 24, Chromium, production
+  `next build` standalone server, no FastAPI; browser fixtures are **synthetic**):
+  - type-check, lint and build all passed;
+  - Playwright: **23 passed, 0 failed, 0 flaky** in 89.8 s;
+  - axe: **0 serious/critical and 0 moderate/minor violations** on all 10
+    audited views. These are the dashboard (offline, with data, empty), the
+    404 page, `/`, `/demo`, `/tracking`, `/architecture`, `/tech-stack` and
+    `/portfolio`.
+  - The whole offline-API test took 4.1 s. That covers page load, the error
+    state appearing after the single 750 ms retry, and a manual retry. The
+    error state therefore appears within seconds; the old default retry policy
+    waited about 7 s. This is a CI observation, not a benchmark.
+- The first CI run
+  ([48401715678](https://github.com/HuLaxx/FleetFlow/actions/runs/48401715678),
+  commit `467c3b3`) passed all 23 tests but failed for two reasons:
+  - eslint found 3 unused imports in `driver-assignment.tsx`, a file that
+    already existed;
+  - axe found 1 serious rule on `/` (`aria-prohibited-attr`, 3 nodes: an
+    `aria-label` on role-less spans in `routing-proof.tsx`).
+
+  Both were fixed, and the audit was then made blocking for every page.
+- The existing `FleetFlow frontend quality` workflow (all e2e specs on
+  `next dev`) also passed on this PR.
+
+**Status:** COMPLETED & VERIFIED
+
+**Not done / honest limits:**
+
+- axe finds about a third to half of WCAG issues. No screen-reader session
+  (NVDA/VoiceOver) and no manual zoom/reflow check was done.
+- The audit covers Chromium desktop only. The mobile check is limited to the
+  menu button state.
+- The dashboard still has no data in the public deployment, because FastAPI is
+  not hosted. That is now shown honestly as "API offline" instead of as zeros.
