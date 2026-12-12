@@ -1,0 +1,72 @@
+# FleetFlow demand-forecast model health alerts.
+# Metrics are written by ml/mlops (fleetflow_mlops) as node_exporter textfile
+# *.prom files: the promotion gate writes fleetflow_model_gate_* and latency,
+# the champion monitor writes live MAE, degradation ratio and per-column drift.
+# Unit-tested with `promtool test rules` (tests/model_alerts_test.yml) and
+# exercised against a live Prometheus in .github/workflows/mlops-forecast.yml.
+groups:
+  - name: fleetflow-model-health
+    rules:
+      - alert: FleetflowModelPerformanceDegraded
+        # Live MAE more than 25% above the holdout MAE the champion was promoted with.
+        expr: fleetflow_model_mae_degradation_ratio > 1.25
+        for: 0m
+        labels:
+          severity: critical
+          team: ml-platform
+        annotations:
+          summary: "Champion {{ $labels.model }} v{{ $labels.version }} is forecasting worse than when it was promoted"
+          description: "Live MAE is {{ $value | printf \"%.2f\" }}x the promotion MAE. Retrain and re-run the promotion gate."
+
+      - alert: FleetflowModelDriftSignificant
+        # PSI >= 0.25 on a column that is allowed to alert (rolling aggregates are informational only).
+        expr: fleetflow_model_drift_status_code{alerting="true"} >= 2
+        for: 0m
+        labels:
+          severity: warning
+          team: ml-platform
+        annotations:
+          summary: "Significant drift in {{ $labels.column }} for {{ $labels.model }} v{{ $labels.version }}"
+          description: "PSI >= 0.25 against the reference profile stored at promotion."
+
+      - alert: FleetflowModelDriftModerate
+        expr: fleetflow_model_drift_status_code{alerting="true"} == 1
+        for: 1h
+        labels:
+          severity: info
+          team: ml-platform
+        annotations:
+          summary: "Moderate drift in {{ $labels.column }} for {{ $labels.model }} v{{ $labels.version }}"
+          description: "PSI between 0.10 and 0.25 for over an hour."
+
+      - alert: FleetflowModelGateRejected
+        # Not an outage: the champion keeps serving. Someone should look at why the retrain did not ship.
+        expr: fleetflow_model_gate_passed == 0
+        for: 0m
+        labels:
+          severity: info
+          team: ml-platform
+        annotations:
+          summary: "Latest {{ $labels.model_kind }} candidate for {{ $labels.model }} was rejected by the promotion gate"
+          description: "The champion alias did not move. See the gate report logged with the rejected registry version."
+
+      - alert: FleetflowModelInferenceSlow
+        expr: fleetflow_model_inference_latency_seconds{quantile="0.99"} > 0.05
+        for: 0m
+        labels:
+          severity: warning
+          team: ml-platform
+        annotations:
+          summary: "p99 single-request latency of {{ $labels.model }} is above 50 ms"
+          description: "Measured p99 {{ $value | humanizeDuration }} (feature build + predict)."
+
+      - alert: FleetflowModelMonitorNotRunning
+        # Meta-monitoring: without a daily monitor run, drift and degradation cannot alert.
+        expr: time() - fleetflow_model_monitor_last_run_timestamp_seconds > 2 * 86400
+        for: 10m
+        labels:
+          severity: warning
+          team: ml-platform
+        annotations:
+          summary: "Model monitor for {{ $labels.model }} has not reported for over 2 days"
+          description: "Monitor metrics are {{ $value | humanizeDuration }} old."
