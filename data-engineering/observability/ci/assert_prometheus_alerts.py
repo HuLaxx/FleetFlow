@@ -69,9 +69,10 @@ def main():
         if not failures:
             break
         time.sleep(3)
+    shown = ("pipeline", "task", "table", "model", "model_kind", "version", "column")
     summary = sorted(
         f"{a['state']}: {a['labels'].get('alertname')} "
-        + ",".join(f"{k}={v}" for k, v in sorted(a["labels"].items()) if k in ("pipeline", "task", "table"))
+        + ",".join(f"{k}={v}" for k, v in sorted(a["labels"].items()) if k in shown)
         for a in alerts
     )
     print("Active alerts:\n  " + "\n  ".join(summary or ["(none)"]))
