@@ -41,6 +41,12 @@ The training script writes fold reports under `ml/training/metrics/` (or
    latency, uncertainty interval and monitoring metadata.
 6. Track model drift and data freshness before enabling dispatch recommendations.
 
+Gates 4 and 6, and the version/timestamp/latency part of gate 5, are now
+implemented and exercised in CI **on synthetic data** by
+[`ml/mlops`](mlops/README.md): a champion/challenger promotion gate, an MLflow
+model registry with a `champion` alias, and PSI/KS drift plus MAE-degradation
+monitoring with Prometheus alerts. Gates 1-3 still need a real demand dataset.
+
 ## Next product integrations
 
 Demand heatmaps from approved forecasts, operational ETA risk, traffic-aware
