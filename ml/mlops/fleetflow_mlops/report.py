@@ -27,10 +27,12 @@ def gate_metrics(report: dict) -> str:
     base.add({**model, "baseline": report["best_baseline"]}, report["baselines"][report["best_baseline"]]["mae"])
     lat = MetricFamily(
         "fleetflow_model_inference_latency_seconds",
-        "Single-request latency of the latest candidate (feature build + predict), by quantile.",
+        "Single-request latency of the latest candidate (feature build + predict), by benchmark percentile.",
     )
-    for q, key in (("0.5", "p50_ms"), ("0.95", "p95_ms"), ("0.99", "p99_ms")):
-        lat.add({**model, "quantile": q}, report["latency"][key] / 1000.0)
+    # A gauge, not a summary: the percentiles come from one offline benchmark, so the
+    # label is `percentile` (promtool reserves `quantile` for summaries).
+    for pct in ("50", "95", "99"):
+        lat.add({**model, "percentile": pct}, report["latency"][f"p{pct}_ms"] / 1000.0)
     return render([f for f in (passed, ts, champion, mae, base, lat) if f.samples])
 
 

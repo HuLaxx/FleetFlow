@@ -130,6 +130,7 @@ jobs:
           python ml/mlops/ci/registry_audit.py "$REGISTRY" "$MODEL" "$OUT/registry-audit.md" 2>&1 | tee "$LOGS/03-registry-audit.log"
       - name: promtool check metrics on the generated textfiles
         run: |
+          docker pull -q "$PROMETHEUS_IMAGE" > /dev/null
           for f in "$OUT"/*/*.prom; do
             echo "== $f"
             docker run --rm -i --entrypoint promtool "$PROMETHEUS_IMAGE" check metrics < "$f"

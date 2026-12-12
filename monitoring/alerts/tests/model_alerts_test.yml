@@ -70,9 +70,9 @@ tests:
         values: "0x5"
       - series: 'fleetflow_model_gate_passed{model="m2",model_kind="gbm"}'
         values: "1x5"
-      - series: 'fleetflow_model_inference_latency_seconds{model="m",quantile="0.99"}'
+      - series: 'fleetflow_model_inference_latency_seconds{model="m",percentile="99"}'
         values: "0.003 0.08x4"
-      - series: 'fleetflow_model_inference_latency_seconds{model="m",quantile="0.5"}'
+      - series: 'fleetflow_model_inference_latency_seconds{model="m",percentile="50"}'
         values: "0.09x5"  # only p99 is alerted on
     alert_rule_test:
       - eval_time: 1m
@@ -88,7 +88,7 @@ tests:
       - eval_time: 2m
         alertname: FleetflowModelInferenceSlow
         exp_alerts:
-          - exp_labels: {severity: warning, team: ml-platform, model: m, quantile: "0.99"}
+          - exp_labels: {severity: warning, team: ml-platform, model: m, percentile: "99"}
             exp_annotations:
               summary: "p99 single-request latency of m is above 50 ms"
               description: "Measured p99 80ms (feature build + predict)."
