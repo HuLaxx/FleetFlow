@@ -51,7 +51,7 @@ groups:
           description: "The champion alias did not move. See the gate report logged with the rejected registry version."
 
       - alert: FleetflowModelInferenceSlow
-        expr: fleetflow_model_inference_latency_seconds{quantile="0.99"} > 0.05
+        expr: fleetflow_model_inference_latency_seconds{percentile="99"} > 0.05
         for: 0m
         labels:
           severity: warning

@@ -75,7 +75,7 @@ def test_prometheus_text_is_well_formed(scenario):
         for line in text.splitlines():
             assert PROM_LINE.match(line), line
     assert 'fleetflow_model_gate_passed{model="demand",model_kind="mean"} 0' in gate
-    assert 'fleetflow_model_inference_latency_seconds{model="demand",quantile="0.99"}' in gate
+    assert 'fleetflow_model_inference_latency_seconds{model="demand",percentile="99"}' in gate
     assert 'column="target",model="demand",version="1"} 2' in mon
     assert 'fleetflow_model_drift_status_code{alerting="false",column="mean_168"' in mon
 
