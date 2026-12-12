@@ -72,6 +72,7 @@ jobs:
           grep -E "^(Name|TOTAL|fleetflow_mlops)" ../../ci-artifacts/logs/03-pytest.log > ../../ci-artifacts/coverage.txt || true
           # the MLflow registry test must have run, not been skipped
           grep -q "test_champion_lifecycle\[mlflow\] PASSED" ../../ci-artifacts/logs/03-pytest.log
+          grep -q "test_gradient_boosting_roundtrip\[mlflow\] PASSED" ../../ci-artifacts/logs/03-pytest.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

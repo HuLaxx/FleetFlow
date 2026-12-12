@@ -24,6 +24,16 @@ from typing import Any, Protocol
 
 CHAMPION = "champion"
 PREVIOUS = "previous_champion"
+# MLflow >= 3.x saves scikit-learn models with skops and refuses types it cannot
+# vet. HistGradientBoosting's tree nodes are such a type: they are only unsafe
+# in files from an untrusted source, and this registry only loads models it
+# trained itself, so this one reviewed type is allowed explicitly.
+SKOPS_TRUSTED_TYPES = ["sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"]
+
+
+def _skops_kwargs(fn) -> dict:
+    accepted = inspect.signature(fn).parameters
+    return {"skops_trusted_types": SKOPS_TRUSTED_TYPES} if "skops_trusted_types" in accepted else {}
 
 
 @dataclass
@@ -155,7 +165,7 @@ class MlflowRegistry:
             mlflow.log_dict(report, "gate_report.json")
             # MLflow 3 renamed artifact_path to name; support both.
             key = "name" if "name" in inspect.signature(mlflow.sklearn.log_model).parameters else "artifact_path"
-            info = mlflow.sklearn.log_model(model, **{key: "model"})
+            info = mlflow.sklearn.log_model(model, **{key: "model"}, **_skops_kwargs(mlflow.sklearn.log_model))
             run_id = run.info.run_id
         mv = mlflow.register_model(info.model_uri, self.name, tags={k: str(v) for k, v in tags.items()})
         self.client.set_model_version_tag(self.name, mv.version, "run_id", run_id)
@@ -191,7 +201,8 @@ class MlflowRegistry:
         run_id = mv.tags.get("run_id") or mv.run_id
         metrics = dict(self.client.get_run(run_id).data.metrics)
         profile = mlflow.artifacts.load_dict(f"runs:/{run_id}/reference_profile.json")
-        model = mlflow.sklearn.load_model(f"models:/{self.name}@{CHAMPION}")
+        load = mlflow.sklearn.load_model
+        model = load(f"models:/{self.name}@{CHAMPION}", **_skops_kwargs(load))
         return ModelVersion(self.name, str(mv.version), metrics, dict(mv.tags), profile, model)
 
     def versions(self) -> list[dict]:

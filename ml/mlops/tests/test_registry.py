@@ -2,6 +2,7 @@ import os
 
 import numpy as np
 import pytest
+from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import LinearRegression
 
 from fleetflow_mlops.registry import CHAMPION, PREVIOUS, LocalRegistry, MlflowRegistry, open_registry
@@ -66,6 +67,23 @@ def test_champion_lifecycle(registry):
     assert registry.champion().model.predict([[1.0]])[0] == pytest.approx(4.0)
     tags = {v["version"]: v["tags"] for v in registry.versions()}
     assert tags[v2]["gate"] == "rejected" and set(tags) == {v1, v2, v3}
+
+
+def test_gradient_boosting_roundtrip(registry):
+    """The production model kind survives register -> promote -> load with identical predictions.
+
+    MLflow 3 serialises scikit-learn models with skops, which rejects
+    HistGradientBoosting tree nodes unless they are explicitly trusted.
+    """
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 4))
+    y = np.exp(0.3 * X[:, 0]) + 1
+    model = HistGradientBoostingRegressor(loss="poisson", max_iter=30, random_state=0).fit(X, y)
+    version = registry.register(
+        model, params={}, metrics={"holdout_mae": 0.1}, tags={"model_kind": "gbm"}, profile={}, report={}
+    )
+    registry.promote(version)
+    np.testing.assert_allclose(registry.champion().model.predict(X), model.predict(X))
 
 
 def test_local_promote_unknown_version(tmp_path):
