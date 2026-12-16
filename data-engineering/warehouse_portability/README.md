@@ -42,7 +42,8 @@ python -m warehouse_portability.lint data-engineering/dbt_warehouse
 pip install -r data-engineering/warehouse_portability/requirements-snowflake.txt
 fakesnow -s -p 64616 &
 python -m warehouse_portability.snowflake_load --silver-dir data/lakehouse/silver --target emulator
-(cd data-engineering/dbt_warehouse && dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf)
+(cd data-engineering/dbt_warehouse && dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf \
+  --exclude 'source:silver.gps_events+')
 python -m warehouse_portability.parity --duckdb-dir data/lakehouse/gold_duckdb --target emulator
 ```
 
@@ -50,6 +51,10 @@ To use a real Snowflake account, set `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNO
 and optionally `SNOWFLAKE_ROLE`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_DATABASE`. Then use
 `--target live` and dbt `--target snowflake`. In CI, the `live` job runs only when those exist as
 repository secrets.
+
+The excluded models (`models/telematics`) read the Kafka stream's silver, which a batch run does
+not produce. The source lint covers their SQL, but this gate does not build them. On a branch
+without those models the selector matches nothing and dbt prints a warning.
 
 ## What the emulator does and does not prove
 
