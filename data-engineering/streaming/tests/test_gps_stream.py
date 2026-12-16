@@ -7,6 +7,7 @@ real Kafka broker: duplicates, late data, replays and an idempotent re-run.
 import json
 import os
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 
@@ -16,9 +17,12 @@ from streaming.synthetic_gps import gps_event, invalid_events, publish
 KAFKA = os.getenv("KAFKA_BOOTSTRAP")
 
 
+KAFKA_TS = datetime(2026, 11, 1, 9, 0, tzinfo=timezone.utc)
+
+
 def kafka_like(spark, events):
-    rows = [(json.dumps(e).encode(), 0, i) for i, e in enumerate(events)]
-    return spark.createDataFrame(rows, "value binary, partition int, offset long")
+    rows = [(json.dumps(e).encode(), 0, i, KAFKA_TS) for i, e in enumerate(events)]
+    return spark.createDataFrame(rows, "value binary, partition int, offset long, timestamp timestamp")
 
 
 def test_rejects_each_invalid_kind_with_a_reason(spark):
@@ -38,6 +42,8 @@ def test_silver_columns_are_typed_and_partitioned_by_date(spark):
     row = silver(parse(kafka_like(spark, [gps_event(1, 30)]))).collect()[0]
     assert str(row["event_date"]) == "2026-11-01"
     assert -90 <= row["latitude"] <= 90 and row["speed_kmh"] >= 0
+    # The Kafka record timestamp is carried through as the ingest time.
+    assert row["ingested_at"].replace(tzinfo=timezone.utc) == KAFKA_TS
 
 
 @pytest.mark.skipif(not KAFKA, reason="set KAFKA_BOOTSTRAP to run against a real broker")

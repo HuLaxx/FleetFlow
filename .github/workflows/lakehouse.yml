@@ -66,9 +66,10 @@ jobs:
         run: |
           set -o pipefail
           start=$(date +%s.%N)
-          dbt build --profiles-dir . 2>&1 | tee ../../ci-logs/dbt_full.log
+          # Batch only: everything downstream of the Kafka GPS source is built by stream-lakehouse.yml.
+          dbt build --profiles-dir . --exclude "source:silver.gps_events+" 2>&1 | tee ../../ci-logs/dbt_full.log
           mid=$(date +%s.%N)
-          dbt build --profiles-dir . 2>&1 | tee ../../ci-logs/dbt_incremental.log
+          dbt build --profiles-dir . --exclude "source:silver.gps_events+" 2>&1 | tee ../../ci-logs/dbt_incremental.log
           end=$(date +%s.%N)
           python - <<EOF
           import json
