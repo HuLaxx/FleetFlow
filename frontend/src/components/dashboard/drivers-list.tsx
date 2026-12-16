@@ -1,153 +1,170 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MapPin, Star, ChevronRight } from 'lucide-react';
+import { MapPin, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDriverUpdates } from '@/hooks/use-websocket';
 import { trpc } from '@/lib/trpc';
+import { describeQueryError, initialsOf, resolvePanelState } from '@/lib/ui-state';
+import { EmptyState, ErrorState, LoadingState } from '@/components/ui/async-state';
 
 const statusConfig = {
-    available: { label: 'Available', color: 'bg-teal-500', textColor: 'text-teal-400' },
-    on_route: { label: 'On Route', color: 'bg-emerald-500', textColor: 'text-emerald-400' },
-    on_break: { label: 'On Break', color: 'bg-stone-500', textColor: 'text-stone-400' },
-    offline: { label: 'Offline', color: 'bg-stone-700', textColor: 'text-stone-500' },
+    available: { label: 'Available', color: 'bg-teal-500', textColor: 'text-teal-300' },
+    on_route: { label: 'On Route', color: 'bg-emerald-500', textColor: 'text-emerald-300' },
+    on_break: { label: 'On Break', color: 'bg-stone-400', textColor: 'text-stone-300' },
+    offline: { label: 'Offline', color: 'bg-stone-600', textColor: 'text-stone-400' },
 } as const;
 
-export function DriversList() {
-    const [selectedStatus, setSelectedStatus] = useState<string | null>(null);
+type DriverStatus = keyof typeof statusConfig;
 
-    // Fetch drivers from tRPC (real PostgreSQL data)
-    const { data: driversData, isLoading } = trpc.drivers.getAll.useQuery({
-        limit: 20
-    });
+export function DriversList() {
+    const [selectedStatus, setSelectedStatus] = useState<DriverStatus | null>(null);
+    const headingId = useId();
+
+    // Drivers come from FastAPI/PostgreSQL through tRPC.
+    const query = trpc.drivers.getAll.useQuery({ limit: 20 });
 
     // Listen for real-time driver status updates
     useDriverUpdates();
 
-    // Use real data
-    const drivers = driversData || [];
-
-    // Apply filter
-    const filteredDrivers = selectedStatus
-        ? drivers.filter((d) => d.status === selectedStatus)
-        : drivers;
-
-    if (isLoading) {
-        return (
-            <div className="h-full bg-stone-900 border border-stone-800 rounded-xl flex items-center justify-center">
-                <div className="text-stone-500">Loading drivers...</div>
-            </div>
-        );
-    }
+    const drivers = query.data;
+    const filteredDrivers = selectedStatus && drivers ? drivers.filter(d => d.status === selectedStatus) : drivers;
+    const state = resolvePanelState({
+        isLoading: query.isLoading,
+        isError: query.isError,
+        totalCount: drivers?.length,
+        visibleCount: filteredDrivers?.length,
+    });
+    const activeLabel = selectedStatus ? statusConfig[selectedStatus].label : undefined;
 
     return (
-        <div className="h-full bg-stone-900 border border-stone-800 rounded-xl flex flex-col">
-            {/* Header */}
-            <div className="p-4 border-b border-stone-800">
-                <div className="flex items-center justify-between mb-3">
-                    <h2 className="text-lg font-semibold text-stone-100">Active Drivers</h2>
-                    <span className="text-xs text-stone-500">{drivers.length} total</span>
+        <section
+            aria-labelledby={headingId}
+            aria-busy={state === 'loading'}
+            data-testid="drivers-panel"
+            data-state={state}
+            className="flex h-full min-h-[320px] flex-col rounded-xl border border-stone-800 bg-stone-900"
+        >
+            <div className="border-b border-stone-800 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                    <h2 id={headingId} className="text-lg font-semibold text-stone-100">Drivers</h2>
+                    <span className="text-xs text-stone-400">
+                        {drivers ? `${drivers.length} total` : state === 'error' ? 'Unavailable' : 'Loading…'}
+                    </span>
                 </div>
 
-                {/* Status Filters */}
-                <div className="flex gap-2 flex-wrap">
-                    {Object.entries(statusConfig).map(([key, config]) => (
-                        <button
-                            key={key}
-                            onClick={() => setSelectedStatus(selectedStatus === key ? null : key)}
-                            className={cn(
-                                'px-2 py-1 text-xs rounded-md transition-colors',
-                                selectedStatus === key
-                                    ? `${config.color} text-stone-900 font-medium`
-                                    : 'bg-stone-800 text-stone-400 hover:bg-stone-700'
-                            )}
-                        >
-                            {config.label}
-                        </button>
-                    ))}
+                <div role="group" aria-label="Filter drivers by status" className="flex flex-wrap gap-2">
+                    {(Object.entries(statusConfig) as [DriverStatus, (typeof statusConfig)[DriverStatus]][]).map(([key, config]) => {
+                        const pressed = selectedStatus === key;
+                        return (
+                            <button
+                                key={key}
+                                type="button"
+                                aria-pressed={pressed}
+                                disabled={state === 'loading' || state === 'error'}
+                                onClick={() => setSelectedStatus(pressed ? null : key)}
+                                className={cn(
+                                    'rounded-md px-2 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                                    pressed ? `${config.color} font-medium text-stone-950` : 'bg-stone-800 text-stone-300 hover:bg-stone-700',
+                                )}
+                            >
+                                {config.label}
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
-            {/* Drivers List */}
-            <div className="flex-1 overflow-y-auto p-2 space-y-2">
-                <AnimatePresence>
-                    {filteredDrivers.length === 0 ? (
-                        <div className="flex items-center justify-center h-full text-stone-500">
-                            No drivers found
-                        </div>
-                    ) : (
-                        filteredDrivers.map((driver, index) => {
-                            const initials = driver.name
-                                ? driver.name.split(' ').map((n: string) => n[0]).join('')
-                                : 'DR';
-
-                            return (
-                                <motion.div
-                                    key={driver.id}
-                                    initial={{ opacity: 0, x: 20 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    exit={{ opacity: 0, x: -20 }}
-                                    transition={{ delay: index * 0.05 }}
-                                    className="p-3 bg-stone-800/40 hover:bg-stone-800 rounded-lg cursor-pointer transition-colors group border border-transparent hover:border-emerald-500/20"
-                                >
-                                    <div className="flex items-start gap-3">
-                                        {/* Avatar */}
-                                        <div className="relative">
-                                            <div className="w-10 h-10 bg-gradient-to-br from-emerald-600 to-emerald-500 rounded-full flex items-center justify-center text-sm font-semibold text-stone-900 shadow-md">
-                                                {initials}
+            <div className="flex-1 overflow-y-auto p-2">
+                {state === 'loading' && <LoadingState label="Loading drivers" testId="drivers-loading" />}
+                {state === 'error' && (
+                    <ErrorState
+                        testId="drivers-error"
+                        title="Drivers could not be loaded"
+                        message={describeQueryError(query.error)}
+                        onRetry={() => void query.refetch()}
+                        retrying={query.isFetching}
+                    />
+                )}
+                {state === 'empty' && (
+                    <EmptyState
+                        testId="drivers-empty"
+                        title="No drivers registered"
+                        message="The API returned no drivers. Add drivers through the API or load the seeded sample data."
+                    />
+                )}
+                {state === 'filtered-empty' && (
+                    <EmptyState
+                        testId="drivers-filtered-empty"
+                        filtered
+                        title={`No drivers ${activeLabel?.toLowerCase()}`}
+                        action={
+                            <button
+                                type="button"
+                                onClick={() => setSelectedStatus(null)}
+                                className="mt-1 rounded-md border border-stone-600 px-3 py-1 text-xs font-semibold text-stone-100 hover:border-emerald-400"
+                            >
+                                Show all drivers
+                            </button>
+                        }
+                    />
+                )}
+                {state === 'ready' && filteredDrivers && (
+                    <ul aria-label={activeLabel ? `${activeLabel} drivers` : 'All drivers'} className="space-y-2">
+                        <AnimatePresence initial={false}>
+                            {filteredDrivers.map((driver, index) => {
+                                const config = statusConfig[driver.status as DriverStatus];
+                                const name = driver.name || `Driver #${driver.employee_id}`;
+                                return (
+                                    <motion.li
+                                        key={driver.id}
+                                        data-testid="driver-row"
+                                        initial={{ opacity: 0, x: 20 }}
+                                        animate={{ opacity: 1, x: 0 }}
+                                        exit={{ opacity: 0, x: -20 }}
+                                        transition={{ delay: Math.min(index, 10) * 0.05 }}
+                                        className="rounded-lg border border-transparent bg-stone-800/40 p-3"
+                                    >
+                                        <div className="flex items-start gap-3">
+                                            <div className="relative" aria-hidden="true">
+                                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-emerald-600 to-emerald-500 text-sm font-semibold text-stone-950 shadow-md">
+                                                    {initialsOf(driver.name)}
+                                                </div>
+                                                <div className={cn('absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-stone-900', config?.color || 'bg-stone-500')} />
                                             </div>
-                                            <div
-                                                className={cn(
-                                                    'absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-stone-900',
-                                                    statusConfig[driver.status as keyof typeof statusConfig]?.color || 'bg-stone-500'
-                                                )}
-                                            />
-                                        </div>
 
-                                        {/* Info */}
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center justify-between">
-                                                <p className="text-sm font-medium text-stone-100 truncate group-hover:text-emerald-400 transition-colors">
-                                                    {driver.name || `Driver #${driver.employee_id}`}
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p className="truncate text-sm font-medium text-stone-100">{name}</p>
+                                                    <p className="flex items-center gap-1 text-xs text-stone-300">
+                                                        <Star aria-hidden="true" className="h-3 w-3 fill-emerald-500 text-emerald-500" />
+                                                        <span>{driver.rating == null ? 'Unrated' : <><span className="sr-only">Rating </span>{Number(driver.rating).toFixed(1)}</>}</span>
+                                                    </p>
+                                                </div>
+
+                                                <p className="mt-0.5 text-xs text-stone-400">
+                                                    {driver.vehicle?.vehicle_number || 'No vehicle assigned'}
                                                 </p>
-                                                <div className="flex items-center gap-1">
-                                                    <Star className="w-3 h-3 text-emerald-500 fill-emerald-500" />
-                                                    <span className="text-xs text-stone-400">
-                                                        {driver.rating == null ? 'Unrated' : Number(driver.rating).toFixed(1)}
+
+                                                <div className="mt-2 flex items-center gap-3">
+                                                    <span className="flex min-w-0 items-center gap-1 text-xs text-stone-300">
+                                                        <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
+                                                        <span className="truncate">{driver.depot?.name || 'No depot'}</span>
+                                                    </span>
+                                                    <span className={cn('rounded-full px-2 py-0.5 text-xs', config?.textColor || 'text-stone-300')}>
+                                                        {config?.label || driver.status}
                                                     </span>
                                                 </div>
-                                            </div>
-
-                                            <p className="text-xs text-stone-500 mt-0.5">
-                                                {driver.vehicle?.vehicle_number || 'No vehicle assigned'}
-                                            </p>
-
-                                            <div className="flex items-center gap-3 mt-2">
-                                                <div className="flex items-center gap-1 text-xs text-stone-400">
-                                                    <MapPin className="w-3 h-3" />
-                                                    <span className="truncate">
-                                                        {driver.depot?.name || 'No depot'}
-                                                    </span>
-                                                </div>
-                                                <span className={cn(
-                                                    'text-xs px-2 py-0.5 rounded-full',
-                                                    statusConfig[driver.status as keyof typeof statusConfig]?.textColor || 'text-stone-400'
-                                                )}>
-                                                    {statusConfig[driver.status as keyof typeof statusConfig]?.label || driver.status}
-                                                </span>
                                             </div>
                                         </div>
-
-                                        {/* Arrow */}
-                                        <ChevronRight className="w-4 h-4 text-stone-600 group-hover:text-emerald-400 transition-colors" />
-                                    </div>
-                                </motion.div>
-                            );
-                        })
-                    )}
-                </AnimatePresence>
+                                    </motion.li>
+                                );
+                            })}
+                        </AnimatePresence>
+                    </ul>
+                )}
             </div>
-        </div>
+        </section>
     );
 }

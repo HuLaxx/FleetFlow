@@ -1,104 +1,83 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Bell, Search, RefreshCw, ChevronDown, Sparkles } from 'lucide-react';
+import { useIsFetching } from '@tanstack/react-query';
+import { RefreshCw, Sparkles } from 'lucide-react';
 import { OptimizeRoutesDialog } from './optimize-routes-dialog';
+import { trpc } from '@/lib/trpc';
+import { useApiHealth } from '@/hooks/use-api-health';
+import { cn } from '@/lib/utils';
 
+const healthCopy = {
+    checking: { label: 'Checking API…', dot: 'bg-stone-400', text: 'text-stone-300' },
+    online: { label: 'API online', dot: 'bg-emerald-400', text: 'text-emerald-300' },
+    offline: { label: 'API offline', dot: 'bg-amber-400', text: 'text-amber-300' },
+} as const;
+
+/**
+ * Operator toolbar. Every control does what it says: status is the real
+ * /api/health probe (it used to be a hard-coded "System Online"), refresh
+ * re-fetches every dashboard query, and controls without a backing feature
+ * (search, notifications, date picker) were removed rather than faked.
+ */
 export function Header() {
     const [currentTime, setCurrentTime] = useState<Date | null>(null);
-    const [isRefreshing, setIsRefreshing] = useState(false);
-    const [mounted, setMounted] = useState(false);
     const [showOptimizeDialog, setShowOptimizeDialog] = useState(false);
+    const utils = trpc.useUtils();
+    const fetching = useIsFetching() > 0;
+    const health = healthCopy[useApiHealth()];
 
     useEffect(() => {
-        const frame = requestAnimationFrame(() => {
-            setMounted(true);
-            setCurrentTime(new Date());
-        });
+        const frame = requestAnimationFrame(() => setCurrentTime(new Date()));
         const timer = setInterval(() => setCurrentTime(new Date()), 1000);
         return () => { cancelAnimationFrame(frame); clearInterval(timer); };
     }, []);
 
-    const handleRefresh = () => {
-        setIsRefreshing(true);
-        setTimeout(() => setIsRefreshing(false), 1000);
-    };
-
     return (
         <>
-            <header className="h-16 bg-stone-900 border-b border-stone-800 flex items-center justify-between px-6">
-                {/* Left - Search */}
-                <div className="flex items-center gap-4">
-                    <div className="relative">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-500" />
-                        <input
-                            type="text"
-                            placeholder="Search orders, drivers, routes..."
-                            className="w-80 h-10 pl-10 pr-4 bg-stone-800 border border-stone-700 rounded-lg text-sm text-stone-100 placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition-all hover:border-stone-600"
-                        />
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 bg-stone-900 px-4 py-3 md:px-6">
+                <div className="flex flex-wrap items-center gap-4">
+                    <h1 className="text-base font-semibold text-stone-100">Operations dashboard</h1>
+                    <div role="status" aria-live="polite" data-testid="dashboard-api-health" className="flex items-center gap-2">
+                        <span aria-hidden="true" className={cn('h-2 w-2 rounded-full', health.dot)} />
+                        <span className={cn('text-sm', health.text)}>{health.label}</span>
                     </div>
-                </div>
-
-                {/* Center - Status */}
-                <div className="flex items-center gap-6">
-                    <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse shadow-[0_0_10px_2px_rgba(16,185,129,0.3)]" />
-                        <span className="text-sm text-stone-400">System Online</span>
-                    </div>
-                    <div className="h-4 w-px bg-stone-700" />
-                    <div className="flex items-center gap-2 text-sm text-stone-400">
-                        <span className="font-mono text-emerald-500">
-                            {mounted && currentTime ? currentTime.toLocaleTimeString('en-US', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                second: '2-digit'
-                            }) : '--:--:--'}
-                        </span>
-                        <span className="text-stone-600">|</span>
+                    <span aria-hidden="true" className="hidden h-4 w-px bg-stone-700 sm:block" />
+                    <p className="hidden items-center gap-2 text-sm text-stone-400 sm:flex">
+                        <time className="font-mono text-emerald-400" dateTime={currentTime?.toISOString()}>
+                            {currentTime ? currentTime.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '--:--:--'}
+                        </time>
+                        <span aria-hidden="true" className="text-stone-500">|</span>
                         <span>
-                            {mounted && currentTime ? currentTime.toLocaleDateString('en-US', {
-                                weekday: 'short',
-                                month: 'short',
-                                day: 'numeric'
-                            }) : '---'}
+                            {currentTime ? currentTime.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '---'}
                         </span>
-                    </div>
+                    </p>
                 </div>
 
-                {/* Right - Actions */}
                 <div className="flex items-center gap-3">
-                    {/* Refresh Button */}
                     <button
-                        onClick={handleRefresh}
-                        className="p-2 hover:bg-stone-800 rounded-lg transition-colors group"
+                        type="button"
+                        onClick={() => void utils.invalidate()}
+                        disabled={fetching}
+                        aria-label="Refresh dashboard data"
+                        data-testid="dashboard-refresh"
+                        className="rounded-lg p-2 text-stone-300 transition-colors hover:bg-stone-800 hover:text-emerald-400 disabled:cursor-wait"
                     >
-                        <RefreshCw className={`w-5 h-5 text-stone-400 group-hover:text-emerald-500 transition-colors ${isRefreshing ? 'animate-spin' : ''}`} />
+                        <RefreshCw aria-hidden="true" className={cn('h-5 w-5', fetching && 'animate-spin motion-reduce:animate-none')} />
                     </button>
 
-                    {/* Notifications */}
-                    <button className="relative p-2 hover:bg-stone-800 rounded-lg transition-colors group">
-                        <Bell className="w-5 h-5 text-stone-400 group-hover:text-emerald-500 transition-colors" />
-                        <span className="absolute top-1 right-1 w-2 h-2 bg-emerald-500 rounded-full shadow-lg shadow-emerald-500/50 border border-stone-900" />
-                    </button>
-
-                    {/* Date Selector */}
-                    <button className="flex items-center gap-2 h-10 px-4 bg-stone-800 border border-stone-700 rounded-lg text-sm text-stone-100 hover:bg-stone-700 hover:border-stone-600 transition-colors">
-                        <span>Today</span>
-                        <ChevronDown className="w-4 h-4 text-stone-400" />
-                    </button>
-
-                    {/* Optimize Button */}
                     <button
+                        type="button"
+                        aria-haspopup="dialog"
                         onClick={() => setShowOptimizeDialog(true)}
-                        className="flex items-center gap-2 h-10 px-4 bg-gradient-to-r from-emerald-600 to-emerald-500 rounded-lg text-sm font-semibold text-stone-900 hover:scale-105 transition-all shadow-lg shadow-emerald-900/30 border border-emerald-500/20"
+                        className="flex h-10 items-center gap-2 rounded-lg border border-emerald-500/20 bg-gradient-to-r from-emerald-600 to-emerald-500 px-4 text-sm font-semibold text-stone-950 shadow-lg shadow-emerald-900/30 transition-transform hover:scale-105 motion-reduce:hover:scale-100"
                     >
-                        <Sparkles className="w-4 h-4" />
+                        <Sparkles aria-hidden="true" className="h-4 w-4" />
                         Run Optimization
                     </button>
                 </div>
-            </header>
+            </div>
 
-            {/* Optimization Dialog */}
             <OptimizeRoutesDialog
                 isOpen={showOptimizeDialog}
                 onClose={() => setShowOptimizeDialog(false)}

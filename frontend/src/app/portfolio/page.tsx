@@ -142,6 +142,7 @@ export default function PortfolioPage() {
     return (
         <div className="ff-v2 min-h-screen">
             <SiteHeader />
+            <main id="main-content" tabIndex={-1}>
 
             <PageHero
                 width="6xl"
@@ -273,6 +274,8 @@ export default function PortfolioPage() {
                     </div>
                 </div>
             </section>
+
+            </main>
 
             <SiteFooter />
         </div>

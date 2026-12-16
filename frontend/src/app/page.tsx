@@ -28,7 +28,7 @@ export default function HomePage() {
   return (
     <div className="ff-home relative z-10 min-h-screen bg-[#0c1418] text-[#eaf2ed]">
       <SiteHeader />
-      <main>
+      <main id="main-content" tabIndex={-1}>
         <section className="mx-auto max-w-[1580px] px-4 pb-20 pt-36 md:px-8 md:pt-44">
           <div className="grid items-center gap-12 xl:grid-cols-[.94fr_1.06fr] xl:gap-16">
             <div className="ff-rise pb-2">

@@ -299,3 +299,61 @@ html[data-ff-intro-done='true'] .ff-home {
     animation: none;
   }
 }
+
+/* --- Accessibility and async-state primitives (loading / skip link / focus) --- */
+@keyframes ff-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ff-skeleton {
+  animation: ff-skeleton-pulse 1.4s ease-in-out infinite both;
+}
+
+.ff-skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 200;
+  transform: translateY(-200%);
+  border-radius: 0.5rem;
+  background: #a7efc5;
+  color: #0c1418;
+  padding: 0.6rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: transform 0.15s ease;
+}
+
+.ff-skip-link:focus {
+  transform: none;
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+/* A visible focus ring for every interactive element that does not draw its own. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #9ce6bf;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ff-skeleton {
+    animation: none;
+    opacity: 0.8;
+  }
+
+  .ff-skip-link {
+    transition: none;
+  }
+}
+
+/* The skip-link target is focusable for keyboard users but needs no ring. */
+main[tabindex='-1']:focus {
+  outline: none;
+}

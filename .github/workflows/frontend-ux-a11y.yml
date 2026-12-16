@@ -1,0 +1,164 @@
+name: Frontend UX and accessibility
+
+# Loading / empty / error states of the operator dashboard, keyboard and
+# screen-reader behaviour (dialog focus, skip link, menu state, 404) and an
+# axe-core WCAG 2.1 A/AA audit. Results are posted as a PR comment, with the
+# log tail when anything fails.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-ux-a11y.yml"
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-ux-a11y.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: frontend-ux-a11y-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # axe-core is installed outside the lockfile, pinned, only for this audit.
+  AXE_CORE_VERSION: "4.10.3"
+
+jobs:
+  ux-a11y:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install exact frontend dependencies
+        id: install
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$RUNNER_TEMP/install.log"
+
+      - name: Type-check
+        id: typecheck
+        continue-on-error: true
+        run: pnpm exec tsc --noEmit 2>&1 | tee "$RUNNER_TEMP/typecheck.log"
+
+      - name: Lint the files this suite covers
+        id: lint
+        continue-on-error: true
+        run: |
+          pnpm exec eslint --max-warnings=0 \
+            src/lib/ui-state.ts src/hooks/use-api-health.ts src/lib/trpc.tsx \
+            src/components/ui/async-state.tsx src/components/dashboard \
+            src/components/site/demo-notice.tsx src/components/site/site-header.tsx \
+            src/app/error.tsx src/app/not-found.tsx src/app/demo/live/page.tsx \
+            e2e/ui-state.spec.ts e2e/ui-states.spec.ts e2e/a11y-audit.spec.ts \
+            2>&1 | tee "$RUNNER_TEMP/lint.log"
+
+      - name: Install Chromium and pinned axe-core
+        id: browsers
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          npm install --prefix "$RUNNER_TEMP/axe" --no-save --no-audit --no-fund "axe-core@${AXE_CORE_VERSION}"
+          echo "AXE_SOURCE=$RUNNER_TEMP/axe/node_modules/axe-core/axe.min.js" >> "$GITHUB_ENV"
+
+      - name: Build and start the production server
+        # Tests run against `next build` output (what users get), not `next dev`:
+        # no dev overlay in the axe audit and realistic load behaviour.
+        # Playwright's webServer config reuses this server on port 3000.
+        id: serve
+        run: |
+          set -o pipefail
+          NEXT_TELEMETRY_DISABLED=1 pnpm run build 2>&1 | tee "$RUNNER_TEMP/build.log"
+          cp -r .next/static .next/standalone/.next/static
+          cp -r public .next/standalone/public
+          (cd .next/standalone && PORT=3000 HOSTNAME=127.0.0.1 nohup node server.js > "$RUNNER_TEMP/server.log" 2>&1 &)
+          for i in $(seq 1 60); do
+            curl -fsS -o /dev/null http://127.0.0.1:3000/ && { echo "server ready after ${i}s"; exit 0; }
+            sleep 1
+          done
+          echo "server did not start"; tail -50 "$RUNNER_TEMP/server.log"; exit 1
+
+      - name: Run state, keyboard and axe tests
+        id: tests
+        continue-on-error: true
+        env:
+          CI: "true"
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+          AXE_REPORT: ${{ runner.temp }}/axe-report.jsonl
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/playwright.json
+        run: |
+          set -o pipefail
+          pnpm exec playwright test e2e/ui-state.spec.ts e2e/ui-states.spec.ts e2e/a11y-audit.spec.ts \
+            --reporter=list,json 2>&1 | tee "$RUNNER_TEMP/tests.log"
+
+      - name: Render report
+        if: always()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          for f in install typecheck lint build tests server; do
+            [ -f "$RUNNER_TEMP/$f.log" ] && { echo "===== $f ====="; cat "$RUNNER_TEMP/$f.log"; }
+          done > "$RUNNER_TEMP/all.log"
+          python3 e2e/ci/render_ux_report.py \
+            --playwright "$RUNNER_TEMP/playwright.json" \
+            --axe "$RUNNER_TEMP/axe-report.jsonl" \
+            --log "$RUNNER_TEMP/all.log" --logdir "$RUNNER_TEMP" \
+            --run-url "$RUN_URL" --sha "$SHA" \
+            --steps "install=${{ steps.install.outcome }}" "typecheck=${{ steps.typecheck.outcome }}" \
+                    "lint=${{ steps.lint.outcome }}" "build=${{ steps.serve.outcome }}" \
+                    "tests=${{ steps.tests.outcome }}" \
+            > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post or update the PR comment
+        if: always() && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          marker='<!-- fleetflow-frontend-ux-a11y -->'
+          existing=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq "[.[] | select(.body | startswith(\"$marker\"))][0].id // empty")
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-ux-a11y-report
+          path: |
+            ${{ runner.temp }}/playwright.json
+            ${{ runner.temp }}/axe-report.jsonl
+            ${{ runner.temp }}/all.log
+            frontend/playwright-report/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Fail if any check failed
+        if: always()
+        run: |
+          for outcome in "${{ steps.typecheck.outcome }}" "${{ steps.lint.outcome }}" "${{ steps.tests.outcome }}"; do
+            [ "$outcome" = "success" ] || { echo "a check failed: $outcome"; exit 1; }
+          done
