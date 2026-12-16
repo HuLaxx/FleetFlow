@@ -11,7 +11,7 @@
 
 select
     g.event_id,
-    cast(replace(cast(g.event_date as varchar), '-', '') as integer) as date_key,
+    {{ date_key('g.event_date') }} as date_key,
     {{ surrogate_key('g.vehicle_id') }} as vehicle_key,
     g.driver_id,
     g.event_time,

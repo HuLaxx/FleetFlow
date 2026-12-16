@@ -31,7 +31,8 @@ All data is **synthetic** and generated in CI. Nothing runs in the cloud.
 | Waves, oracle, verifier | [`stream_to_lakehouse.py`](../data-engineering/streaming/stream_to_lakehouse.py) | Pure-Python plan and oracle; Spark and DuckDB only in the `wave` and `verify` commands |
 | CI | [`stream-lakehouse.yml`](../.github/workflows/stream-lakehouse.yml) | Real Kafka broker, Spark 3.5.3, dbt-duckdb 1.9.1; PR comment with log tails on failure |
 
-The SQL uses only cross-database macros (`dbt.dateadd`, `dbt.datediff`) and
+The SQL uses only cross-database macros (`dbt.dateadd`, `dbt.datediff`, and the
+project's `date_key`, `fixed_sum` and `round_fixed`) and
 functions that exist in both DuckDB and Snowflake (`asin`, `radians`, `power`,
 window `lag`). It has **not** been run on Snowflake.
 
