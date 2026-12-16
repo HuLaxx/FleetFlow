@@ -161,10 +161,11 @@ Alongside the dispatch app, FleetFlow has a tested batch data platform: **bronze
 | Pipeline overview, how to run, evidence | [data-engineering/lakehouse/README.md](data-engineering/lakehouse/README.md) |
 | PySpark silver job (idempotent, partitioned) | [lakehouse/spark_job.py](data-engineering/lakehouse/spark_job.py) |
 | Data contracts and quality gate | [lakehouse/quality.py](data-engineering/lakehouse/quality.py) |
-| dbt star schema (DuckDB + Snowflake) | [dbt_warehouse/](data-engineering/dbt_warehouse/) |
+| dbt star schema (DuckDB; Snowflake via emulator in CI, live account not configured) | [dbt_warehouse/](data-engineering/dbt_warehouse/) |
+| DuckDB ⇄ Snowflake portability lint and row-level parity | [warehouse_portability/](data-engineering/warehouse_portability/) |
 | Airflow DAG | [lakehouse_daily.py](data-engineering/airflow/dags/lakehouse_daily.py) |
 | Azure lakehouse Terraform (ADLS Gen2, Databricks, Key Vault) | [infra/azure-lakehouse/](infra/azure-lakehouse/) |
-| CI | [lakehouse.yml](.github/workflows/lakehouse.yml) |
+| CI | [lakehouse.yml](.github/workflows/lakehouse.yml) · [warehouse-portability.yml](.github/workflows/warehouse-portability.yml) |
 
 ## Start a local dispatch
 

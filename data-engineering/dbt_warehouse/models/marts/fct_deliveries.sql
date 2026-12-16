@@ -12,7 +12,7 @@ select
     d.event_id,
     d.order_id,
     d.order_number,
-    cast(replace(cast(d.delivery_date as varchar), '-', '') as integer) as date_key,
+    {{ date_key('d.delivery_date') }} as date_key,
     {{ surrogate_key('d.depot_id') }}    as depot_key,
     {{ surrogate_key('d.vehicle_id') }}  as vehicle_key,
     {{ surrogate_key('d.driver_id') }}   as driver_key,
