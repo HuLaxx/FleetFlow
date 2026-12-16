@@ -517,10 +517,12 @@ async def get_route_progress(
     db: AsyncSession = Depends(get_db),
 ):
     """Get real-time route progress."""
-    # Get route with vehicle for location
+    # Get route with vehicle for location. Stops load with a second SELECT: a
+    # joined eager load of a collection multiplies rows and made scalar_one_or_none()
+    # raise (HTTP 500) for every route; the dispatch journey test caught it.
     stmt = (
         select(Route)
-        .options(joinedload(Route.vehicle), joinedload(Route.stops))
+        .options(joinedload(Route.vehicle), selectinload(Route.stops))
         .where(Route.id == route_id)
     )
 
