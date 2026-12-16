@@ -166,6 +166,17 @@ Alongside the dispatch app, FleetFlow has a tested batch data platform: **bronze
 | Azure lakehouse Terraform (ADLS Gen2, Databricks, Key Vault) | [infra/azure-lakehouse/](infra/azure-lakehouse/) |
 | CI | [lakehouse.yml](.github/workflows/lakehouse.yml) |
 
+## Forecast MLOps: promotion gate, registry and drift monitoring
+
+A demand forecaster only replaces the one in service if it beats four seasonal-naive baselines and the current champion on the same chronological holdout, within bias and latency limits. Every candidate is registered in MLflow; the `champion` alias moves only when the gate passes. A monitor compares live error with the error at promotion and checks drift (PSI/KS) per feature, and Prometheus alerts fire on degradation. CI runs the whole loop on **synthetic** data: promote, block a bad challenger, detect a demand shift, retrain, recover.
+
+| Piece | Where |
+| :--- | :--- |
+| Overview, how to run, limits | [ml/mlops/README.md](ml/mlops/README.md) |
+| Promotion gate / registry / drift | [gate.py](ml/mlops/fleetflow_mlops/gate.py) · [registry.py](ml/mlops/fleetflow_mlops/registry.py) · [drift.py](ml/mlops/fleetflow_mlops/drift.py) |
+| Model alert rules (promtool-tested) | [monitoring/alerts/model_alerts.yml](monitoring/alerts/model_alerts.yml) |
+| CI | [mlops-forecast.yml](.github/workflows/mlops-forecast.yml) |
+
 ## Start a local dispatch
 
 For the documented local-first workflow, see [Local Full-Power Stack](docs/local-stack.md). The checked-in scripts are designed to start the infrastructure, backend, frontend and WebSocket server in a development environment.

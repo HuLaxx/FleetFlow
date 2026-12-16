@@ -1,0 +1,211 @@
+name: Forecast MLOps (gate, registry, drift)
+
+# Demand-forecast MLOps in ml/mlops: unit tests (including the MLflow model
+# registry on SQLite), promtool checks/unit tests of monitoring/alerts/model_alerts.yml,
+# and an end-to-end champion/challenger scenario on SYNTHETIC data that
+#   promotes a first model, blocks a bad challenger, detects a demand regime
+#   shift (drift + MAE degradation), retrains and promotes a replacement,
+# then proves the resulting Prometheus textfile metrics fire and resolve the
+# model alerts in a live node_exporter + Prometheus. Results are posted as a PR
+# comment, including log tails for any failed job.
+
+on:
+  pull_request:
+    paths:
+      - "ml/mlops/**"
+      - "ml/evaluation/demand_baselines.py"
+      - "monitoring/alerts/**"
+      - "monitoring/prometheus.yml"
+      - "data-engineering/observability/**"
+      - ".github/workflows/mlops-forecast.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlops-forecast-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PROMETHEUS_IMAGE: prom/prometheus:v2.53.2
+  NODE_EXPORTER_IMAGE: prom/node-exporter:v1.8.2
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLEETFLOW_REQUIRE_MLFLOW: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install
+        run: |
+          mkdir -p ci-artifacts/logs
+          {
+            python -m pip install -r ml/mlops/requirements-ci.txt -e data-engineering/observability -e ml/mlops
+            python -m pip list 2>/dev/null | grep -iE "^(mlflow|scikit-learn|numpy|pandas|scipy) " || true
+          } 2>&1 | tail -n 12 | tee ci-artifacts/logs/01-install.log
+          python - > ci-artifacts/versions.txt <<'EOF'
+          import platform, mlflow, numpy, pandas, sklearn
+          print(f"python={platform.python_version()} mlflow={mlflow.__version__} scikit-learn={sklearn.__version__} "
+                f"numpy={numpy.__version__} pandas={pandas.__version__}")
+          EOF
+          cat ci-artifacts/versions.txt
+      - name: Lint (ruff + black)
+        working-directory: ml/mlops
+        run: |
+          { ruff check . && black --check --diff . ; } 2>&1 | tee ../../ci-artifacts/logs/02-lint.log
+      - name: Unit tests (LocalRegistry and MlflowRegistry on SQLite)
+        working-directory: ml/mlops
+        run: |
+          python -m pytest -v --junitxml=../../ci-artifacts/junit.xml \
+            --cov --cov-branch --cov-report=term-missing 2>&1 | tee ../../ci-artifacts/logs/03-pytest.log
+          grep -E "^(Name|TOTAL|fleetflow_mlops)" ../../ci-artifacts/logs/03-pytest.log > ../../ci-artifacts/coverage.txt || true
+          # the MLflow registry test must have run, not been skipped
+          grep -q "test_champion_lifecycle\[mlflow\] PASSED" ../../ci-artifacts/logs/03-pytest.log
+          grep -q "test_gradient_boosting_roundtrip\[mlflow\] PASSED" ../../ci-artifacts/logs/03-pytest.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit
+          path: ci-artifacts
+          retention-days: 14
+
+  promtool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: promtool check config, check rules, test rules
+        run: |
+          mkdir -p ci-artifacts/logs
+          promtool() { docker run --rm -v "$PWD/monitoring:/m:ro" -w /m --entrypoint promtool "$PROMETHEUS_IMAGE" "$@"; }
+          {
+            promtool check config prometheus.yml
+            promtool check rules alerts/model_alerts.yml
+            promtool test rules alerts/tests/model_alerts_test.yml
+          } 2>&1 | tee ci-artifacts/logs/01-promtool.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promtool
+          path: ci-artifacts
+          retention-days: 14
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OUT: ci-artifacts/out
+      LOGS: ci-artifacts/logs
+      MODEL: fleetflow-demand-forecast
+      ASSERT: data-engineering/observability/ci/assert_prometheus_alerts.py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install
+        run: |
+          mkdir -p "$OUT/textfile" "$LOGS"
+          python -m pip install -r ml/mlops/requirements-ci.txt -e data-engineering/observability -e ml/mlops \
+            2>&1 | tail -n 5 | tee "$LOGS/01-install.log"
+      - name: "Scenario: promote, block, detect shift, retrain (MLflow registry on SQLite)"
+        env:
+          FLEETFLOW_MLFLOW_ARTIFACTS: ci-artifacts/out/mlflow-artifacts
+        run: |
+          echo "REGISTRY=sqlite:///$GITHUB_WORKSPACE/$OUT/mlflow.db" >> "$GITHUB_ENV"
+          bash ml/mlops/ci/scenario.sh "$OUT" "sqlite:///$GITHUB_WORKSPACE/$OUT/mlflow.db" 2>&1 | tee "$LOGS/02-scenario.log"
+      - name: Audit the MLflow registry (versions, gate tags, champion alias)
+        run: |
+          python ml/mlops/ci/registry_audit.py "$REGISTRY" "$MODEL" "$OUT/registry-audit.md" 2>&1 | tee "$LOGS/03-registry-audit.log"
+      - name: promtool check metrics on the generated textfiles
+        run: |
+          docker pull -q "$PROMETHEUS_IMAGE" > /dev/null
+          for f in "$OUT"/*/*.prom; do
+            echo "== $f"
+            docker run --rm -i --entrypoint promtool "$PROMETHEUS_IMAGE" check metrics < "$f"
+          done 2>&1 | tee "$LOGS/04-check-metrics.log"
+      - name: "Live Prometheus A: rejected challenger + healthy champion"
+        run: |
+          cp "$OUT/2-train-v2-mean/train.prom" "$OUT/3-monitor-normal-week/monitor.prom" "$OUT/textfile/"
+          chmod 755 "$OUT/textfile"
+          docker network create mlops
+          docker run -d --name node-exporter --network mlops -v "$PWD/$OUT/textfile:/textfile:ro" \
+            "$NODE_EXPORTER_IMAGE" --collector.textfile.directory=/textfile
+          docker run -d --name prometheus --network mlops -p 9090:9090 \
+            -v "$PWD/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/monitoring/alerts:/etc/prometheus/alerts:ro" "$PROMETHEUS_IMAGE"
+          python "$ASSERT" --timeout 180 --report "$OUT/prom-a-rejected-and-healthy.json" \
+            --expect "firing:FleetflowModelGateRejected,model_kind=mean" \
+            --expect "absent:FleetflowModelPerformanceDegraded" \
+            --expect "absent:FleetflowModelDriftSignificant" \
+            --expect "absent:FleetflowModelInferenceSlow" \
+            --expect "absent:FleetflowModelMonitorNotRunning" \
+            2>&1 | tee "$LOGS/05-prometheus-a.log"
+      - name: "Live Prometheus B: regime shift fires degradation and target drift"
+        run: |
+          cp "$OUT/4-monitor-shifted-week/monitor.prom" "$OUT/textfile/monitor.prom"
+          python "$ASSERT" --timeout 180 --report "$OUT/prom-b-shift.json" \
+            --expect "firing:FleetflowModelPerformanceDegraded,version=1" \
+            --expect "firing:FleetflowModelDriftSignificant,column=target" \
+            --expect "firing:FleetflowModelDriftSignificant,column=lag_1" \
+            --expect "absent:FleetflowModelDriftSignificant,column=mean_168" \
+            --expect "pending:FleetflowModelDriftModerate,column=prediction" \
+            2>&1 | tee "$LOGS/06-prometheus-b.log"
+      - name: "Live Prometheus C: retrained champion resolves the alerts"
+        run: |
+          cp "$OUT/5-retrain-v3-gbm/train.prom" "$OUT/textfile/train.prom"
+          cp "$OUT/6-monitor-after-retrain/monitor.prom" "$OUT/textfile/monitor.prom"
+          python "$ASSERT" --timeout 180 --report "$OUT/prom-c-retrained.json" \
+            --expect "absent:FleetflowModelPerformanceDegraded" \
+            --expect "absent:FleetflowModelDriftSignificant" \
+            --expect "absent:FleetflowModelGateRejected" \
+            2>&1 | tee "$LOGS/07-prometheus-c.log"
+      - name: Container logs
+        if: failure()
+        run: |
+          docker logs prometheus > "$LOGS/prometheus-container.log" 2>&1 || true
+          docker logs node-exporter > "$LOGS/node-exporter-container.log" 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e
+          path: ci-artifacts
+          retention-days: 14
+
+  report:
+    needs: [unit, promtool, e2e]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: ml/mlops/ci
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Post results as a PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python ml/mlops/ci/render_pr_comment.py artifacts "$NEEDS" "$RUN_URL" "$SHA" > comment.md
+          head -c 60000 comment.md > comment.trimmed.md
+          gh pr comment "$PR" --repo "${{ github.repository }}" --body-file comment.trimmed.md

@@ -1,0 +1,11 @@
+# Tooling for .github/workflows/mlops-forecast.yml. Linters are pinned to the
+# versions used locally (same as data-engineering/observability). numpy/pandas
+# are left to pip so they stay compatible with whatever MLflow release resolves;
+# the workflow logs the resolved versions next to the results.
+mlflow>=2.16,<4
+scikit-learn>=1.5
+scipy>=1.11
+pytest>=8
+pytest-cov>=5
+ruff==0.16.9
+black==26.5.1
