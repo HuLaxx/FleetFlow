@@ -115,7 +115,7 @@ The frontend's demo banner checks a health endpoint, but a positive health respo
 
 ## Verification ledger — local evidence, not a hosted release
 
-The current engineering implementation is in **unmerged, stacked draft pull requests**. Its locally tested capabilities should not be confused with the hosted, fixture-backed public demo.
+The work below was built in stacked pull requests #1–#23 and merged into `main` through [PR #27](https://github.com/HuLaxx/FleetFlow/pull/27) on 23 November 2026. These capabilities are tested locally and in CI, and should not be confused with the hosted, fixture-backed public demo.
 
 | Milestone | Concrete evidence | Boundary |
 | :--- | :--- | :--- |
