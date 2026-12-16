@@ -46,6 +46,11 @@ env:
   START_DATE: "2026-01-01"
   END_DATE: "2026-01-14"
   FAKESNOW_PORT: "64616"
+  # This gate compares the batch star schema. The telematics models read the Kafka stream's
+  # silver, which this job does not produce; stream-lakehouse.yml builds and checks those on
+  # DuckDB. Their SQL is still covered by the source lint. On a branch without that source the
+  # selector matches nothing and dbt builds every model.
+  DBT_EXCLUDE: "source:silver.gps_events+"
 
 jobs:
   unit:
@@ -141,7 +146,7 @@ jobs:
         run: |
           set -o pipefail
           start=$(date +%s.%N)
-          ../../.venv-duck/bin/dbt build --profiles-dir . --target duckdb 2>&1 | tee "../../$LOGS/dbt_duckdb.log"
+          ../../.venv-duck/bin/dbt build --profiles-dir . --target duckdb --exclude "$DBT_EXCLUDE" 2>&1 | tee "../../$LOGS/dbt_duckdb.log"
           end=$(date +%s.%N)
           echo "{\"dbt_duckdb_seconds\": $(python -c "print(round($end - $start, 2))")}" > ../../$LOGS/timing_duck.json
           ../../.venv-duck/bin/python - <<'EOF' 2>&1 | tee -a "../../$LOGS/dbt_duckdb.log"
@@ -175,9 +180,9 @@ jobs:
           set -o pipefail
           dbt=../../.venv-sf/bin/dbt
           t0=$(date +%s.%N)
-          $dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf 2>&1 | tee "../../$LOGS/dbt_sf_full.log"
+          $dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf --exclude "$DBT_EXCLUDE" 2>&1 | tee "../../$LOGS/dbt_sf_full.log"
           t1=$(date +%s.%N)
-          $dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf 2>&1 | tee "../../$LOGS/dbt_sf_incremental.log"
+          $dbt build --profiles-dir . --target snowflake_emulator --target-path target-sf --exclude "$DBT_EXCLUDE" 2>&1 | tee "../../$LOGS/dbt_sf_incremental.log"
           t2=$(date +%s.%N)
           python - <<EOF
           import json
@@ -268,8 +273,8 @@ jobs:
           python -m warehouse_portability.snowflake_load --silver-dir data/lakehouse/silver --target live \
             --database "$SNOWFLAKE_DATABASE" --json-out "$LOGS/load.json" 2>&1 | tee "$LOGS/load.log"
           cd data-engineering/dbt_warehouse
-          dbt build --profiles-dir . --target snowflake 2>&1 | tee "../../$LOGS/dbt_sf_full.log"
-          dbt build --profiles-dir . --target snowflake 2>&1 | tee "../../$LOGS/dbt_sf_incremental.log"
+          dbt build --profiles-dir . --target snowflake --exclude "$DBT_EXCLUDE" 2>&1 | tee "../../$LOGS/dbt_sf_full.log"
+          dbt build --profiles-dir . --target snowflake --exclude "$DBT_EXCLUDE" 2>&1 | tee "../../$LOGS/dbt_sf_incremental.log"
           cd ../..
           python -m warehouse_portability.parity --duckdb-dir data/lakehouse/gold_duckdb --target live \
             --database "$SNOWFLAKE_DATABASE" --json-out "$LOGS/parity.json" 2>&1 | tee "$LOGS/parity.log"
