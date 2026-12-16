@@ -1,6 +1,8 @@
 -- Grain: one row per vehicle and UTC day with GPS activity or delivery attempts.
 -- gps_km is the great-circle (haversine) distance between consecutive pings, a lower
 -- bound on road distance; it is compared with an independent Python calculation in CI.
+-- Legs are summed and rounded as fixed-point (macros/portable_numbers.sql), so the result does
+-- not depend on the order an engine adds them; the output columns stay DOUBLE.
 with ordered as (
     select
         vehicle_key,
@@ -35,7 +37,7 @@ gps as (
         vehicle_key,
         event_date               as activity_date,
         count(*)                 as gps_pings,
-        round(sum(leg_km), 3)    as gps_km,
+        cast({{ round_fixed(fixed_sum('leg_km', 9), 3) }} as double) as gps_km,
         max(speed_kmh)           as max_speed_kmh,
         min(event_time)          as first_ping_at,
         max(event_time)          as last_ping_at
@@ -57,7 +59,7 @@ attempts as (
 select
     coalesce(g.vehicle_key, a.vehicle_key)                                   as vehicle_key,
     coalesce(g.activity_date, a.activity_date)                               as activity_date,
-    cast(replace(cast(coalesce(g.activity_date, a.activity_date) as varchar), '-', '') as integer) as date_key,
+    {{ date_key('coalesce(g.activity_date, a.activity_date)') }}                as date_key,
     coalesce(g.gps_pings, 0)                                                 as gps_pings,
     coalesce(g.gps_km, 0.0)                                                  as gps_km,
     g.max_speed_kmh,
@@ -67,7 +69,8 @@ select
     coalesce(a.gps_confirmed_attempts, 0)                                    as gps_confirmed_attempts,
     coalesce(a.attempts_without_gps, 0)                                      as attempts_without_gps,
     case when coalesce(a.attempts, 0) > 0
-         then round(a.gps_confirmed_attempts * 1.0 / a.attempts, 4) end     as gps_confirmation_rate
+         then cast({{ round_fixed('a.gps_confirmed_attempts * 1.0 / a.attempts', 4) }} as double)
+    end                                                                      as gps_confirmation_rate
 from gps g
 full outer join attempts a
   on a.vehicle_key = g.vehicle_key
