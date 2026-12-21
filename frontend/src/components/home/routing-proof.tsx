@@ -33,7 +33,8 @@ export function RoutingProof() {
             <span className="ffr__num">{city[i].toFixed(1)} km</span>
           </div>
           <div className="ffr__cell">
-            <span className="ffr__stops" aria-label={`${windows[i]} of 4 stops served`}>
+            {/* Decorative dots; the "n/4 served" text next to them carries the meaning. */}
+            <span className="ffr__stops" aria-hidden="true">
               {[0, 1, 2, 3].map((s) => (
                 <i key={s} data-served={s < windows[i]} />
               ))}

@@ -58,7 +58,7 @@ export default function TrackingPage() {
   return (
     <div className="ff-v2 flex min-h-screen flex-col text-stone-100">
       <SiteHeader />
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 pb-16 pt-36 sm:px-6 md:pt-40">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 pb-16 pt-36 sm:px-6 md:pt-40">
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <div className="mb-4 inline-flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[.24em] text-[#9dceb2]">
@@ -164,8 +164,8 @@ export default function TrackingPage() {
                     <p className="mt-2 text-xs text-stone-400">
                       {vehicle.location.latitude.toFixed(5)}, {vehicle.location.longitude.toFixed(5)}
                     </p>
-                    <p className="mt-1 text-xs text-stone-500">Observed {new Date(vehicle.observed_at).toLocaleString()}</p>
-                    <p className="mt-1 text-xs text-stone-500">
+                    <p className="mt-1 text-xs text-stone-400">Observed {new Date(vehicle.observed_at).toLocaleString()}</p>
+                    <p className="mt-1 text-xs text-stone-400">
                       {vehicle.source === "postgres" ? "PostGIS snapshot" : "Kafka GPS event"}
                     </p>
                   </article>
