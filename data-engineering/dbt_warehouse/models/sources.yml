@@ -17,3 +17,17 @@ sources:
       - name: customers
       - name: deliveries
         loaded_at_field: processed_at
+      - name: gps_events
+        description: >
+          GPS pings from the Kafka topic, validated and de-duplicated by Spark Structured
+          Streaming (data-engineering/streaming/gps_structured_stream.py). One row per
+          event_id; `ingested_at` is the Kafka record timestamp. On DuckDB the files are read
+          from the stream's Parquet file sink; on Snowflake this would be a table loaded by
+          Snowpipe or an external table over the same files.
+        tags: ["telematics"]
+        loaded_at_field: ingested_at
+        freshness:
+          warn_after: {count: 30, period: minute}
+          error_after: {count: 2, period: hour}
+        meta:
+          external_location: "read_parquet('../../data/lakehouse/stream/silver/**/*.parquet', hive_partitioning = true)"
