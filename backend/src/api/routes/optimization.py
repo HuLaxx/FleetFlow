@@ -6,13 +6,15 @@ approval step before a driver may start them. No live GPS or dispatch events are
 implied by generating a candidate.
 """
 
+import time
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from geoalchemy2.elements import WKTElement
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -29,6 +31,18 @@ router = APIRouter()
 class OptimizeRequest(BaseModel):
     depot_id: UUID
     date: date
+    # Defaults keep the original behaviour: guided local search for 5 seconds.
+    # ``local_optimum`` stops at the first local optimum (bounded by the same limit).
+    strategy: Literal["guided_local_search", "local_optimum"] = "guided_local_search"
+    time_limit_ms: int = Field(default=5000, ge=100, le=30000)
+
+
+def _solver_summary(request: OptimizeRequest, solve_ms: float) -> dict:
+    return {
+        "strategy": request.strategy,
+        "time_limit_ms": request.time_limit_ms,
+        "solve_ms": round(solve_ms, 2),
+    }
 
 
 async def _load_inputs(db: AsyncSession, request: OptimizeRequest, *, lock: bool):
@@ -112,22 +126,26 @@ async def _load_inputs(db: AsyncSession, request: OptimizeRequest, *, lock: bool
     return depot, vehicles, orders
 
 
-def _solve(depot, vehicles, orders, route_date: date):
+def _solve(depot, vehicles, orders, request: OptimizeRequest):
+    """Run the solver and return ``(routes, solve_ms)``; solve_ms is server wall time."""
+    started = time.perf_counter()
     try:
-        routes = VehicleRoutingOptimizer(planning_time_limit_sec=5).optimize(
-            orders, vehicles, depot, route_date
-        )
+        routes = VehicleRoutingOptimizer(
+            planning_time_limit_sec=request.time_limit_ms / 1000,
+            strategy=request.strategy,
+        ).optimize(orders, vehicles, depot, request.date)
     except (ValueError, TypeError, RuntimeError, AttributeError) as exc:
         raise HTTPException(
             status_code=422, detail="Cannot optimise this set of constraints"
         ) from exc
+    solve_ms = (time.perf_counter() - started) * 1000
 
     if not routes:
         raise HTTPException(
             status_code=422, detail="No feasible route for vehicle capacities and time windows"
         )
 
-    return routes
+    return routes, solve_ms
 
 
 def _check_candidate_integrity(routes, vehicles, orders):
@@ -218,7 +236,7 @@ def _check_candidate_integrity(routes, vehicles, orders):
 async def optimize_routes(request: OptimizeRequest, db: AsyncSession = Depends(get_db)):
     """Backward-compatible read-only preview, with no database mutation."""
     depot, vehicles, orders = await _load_inputs(db, request, lock=False)
-    routes = _solve(depot, vehicles, orders, request.date)
+    routes, solve_ms = _solve(depot, vehicles, orders, request)
     _check_candidate_integrity(routes, vehicles, orders)
     return {
         "status": "success",
@@ -230,6 +248,7 @@ async def optimize_routes(request: OptimizeRequest, db: AsyncSession = Depends(g
             "total_orders_scheduled": sum(len(route["stops"]) for route in routes),
             "total_distance_km": sum(route["metrics"]["total_distance_km"] for route in routes),
             "distance_basis": "Haversine straight-line estimate, not road distance",
+            "solver": _solver_summary(request, solve_ms),
         },
     }
 
@@ -242,7 +261,7 @@ async def persist_candidate_routes(
 ):
     """Save real optimiser candidates without approving or starting dispatch."""
     depot, vehicles, orders = await _load_inputs(db, request, lock=True)
-    candidates = _solve(depot, vehicles, orders, request.date)
+    candidates, solve_ms = _solve(depot, vehicles, orders, request)
     _check_candidate_integrity(candidates, vehicles, orders)
 
     route_ids = []
@@ -292,4 +311,5 @@ async def persist_candidate_routes(
         "approved": False,
         "generated_by": current_user.email,
         "distance_basis": "Haversine straight-line estimate, not road distance",
+        "solver": _solver_summary(request, solve_ms),
     }

@@ -15,11 +15,29 @@ from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 logger = structlog.get_logger()
 
 
-class VehicleRoutingOptimizer:
-    """Capacity-constrained route planning with UTC delivery windows."""
+SEARCH_STRATEGIES = ("guided_local_search", "local_optimum")
 
-    def __init__(self, planning_time_limit_sec: int = 5):
+
+class VehicleRoutingOptimizer:
+    """Capacity-constrained route planning with UTC delivery windows.
+
+    ``guided_local_search`` (the default) keeps improving until the time limit,
+    so every call uses its whole budget. ``local_optimum`` uses greedy descent and
+    stops at the first local optimum, still capped by the same time limit. The
+    dispatch end-to-end journey measures the latency/distance trade-off of both.
+    """
+
+    def __init__(
+        self,
+        planning_time_limit_sec: float = 5,
+        strategy: str = "guided_local_search",
+    ):
+        if strategy not in SEARCH_STRATEGIES:
+            raise ValueError(f"Unknown search strategy: {strategy}")
+        if not planning_time_limit_sec > 0:
+            raise ValueError("Planning time limit must be positive")
         self.time_limit_sec = planning_time_limit_sec
+        self.strategy = strategy
 
     def optimize(
         self,
@@ -111,10 +129,15 @@ class VehicleRoutingOptimizer:
 
         search = pywrapcp.DefaultRoutingSearchParameters()
         search.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
-        search.local_search_metaheuristic = (
-            routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
-        )
-        search.time_limit.seconds = self.time_limit_sec
+        if self.strategy == "local_optimum":
+            search.local_search_metaheuristic = (
+                routing_enums_pb2.LocalSearchMetaheuristic.GREEDY_DESCENT
+            )
+        else:
+            search.local_search_metaheuristic = (
+                routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
+            )
+        search.time_limit.FromMilliseconds(max(1, round(self.time_limit_sec * 1000)))
 
         solution = routing.SolveWithParameters(search)
         if solution is None:
