@@ -44,7 +44,7 @@ duplicating them.
 - Local (Python 3.13, sandbox without network; no dbt/PostGIS/Docker available):
   `pytest` 86 passed, 1 skipped (PostgreSQL store test needs a DSN); ruff and
   black clean.
-- CI, workflow `Pipeline observability`, run 45093416417 on commit `9e1efe0`
+- CI, workflow `Pipeline observability`, run 45093416417 on commit `f13370a`
   (GitHub-hosted ubuntu-latest, Python 3.11; all data **synthetic**):
   - `unit`: 87 passed, 0 failed, 0 skipped (including the PostgreSQL 16 run-store
     test); line+branch coverage of `fleetflow_observability` 98%; ruff 0.16.9 and
