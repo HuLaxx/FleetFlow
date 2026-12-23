@@ -92,3 +92,19 @@ variable "enable_github_oidc_audit_role" {
   type        = bool
   default     = false
 }
+
+variable "enable_stream_ingest" {
+  description = "Opt-in GPS stream ingestion: Kinesis stream, DynamoDB checkpoint table and a least-privilege consumer policy. A provisioned shard is billed hourly on real AWS; CI applies this only against a local emulator."
+  type        = bool
+  default     = false
+}
+
+variable "gps_stream_shards" {
+  description = "Provisioned shard count of the GPS Kinesis stream."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.gps_stream_shards >= 1 && var.gps_stream_shards <= 4
+    error_message = "Keep the review stream between 1 and 4 shards."
+  }
+}
