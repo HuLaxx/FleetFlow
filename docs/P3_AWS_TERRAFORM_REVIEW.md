@@ -68,6 +68,32 @@ without GitHub `id-token` permission, any AWS credentials, `plan`,
 `apply` or `destroy`. The validation workflow must be green before
 reviewers may treat the module as syntactically plausible.
 
+## Emulator apply (added December 2026)
+
+`.github/workflows/aws-lake-emulator.yml` now goes further than
+`validate`, **against a local moto server only**. It copies
+`ci/emulator_override.tf` into the module, which points every endpoint at
+`127.0.0.1`. Then it:
+
+1. runs `terraform apply` with `enable_stream_ingest = true`;
+2. re-plans and requires `No changes`;
+3. reads every resource back with boto3;
+4. runs the Kinesis -> S3 -> Glue pipeline in
+   [`data-engineering/aws_lake/`](../data-engineering/aws_lake/README.md)
+   on the created resources.
+
+No AWS credentials are involved and no AWS account is touched.
+
+`enable_stream_ingest` adds a KMS-encrypted Kinesis stream (provisioned
+shards are billed per hour on AWS), an encrypted on-demand DynamoDB
+checkpoint table and a least-privilege consumer policy. It defaults to
+`false`, so the review module's cost profile is unchanged.
+
+An emulator apply is evidence that the configuration is internally
+consistent and that the resources it declares behave as the code expects.
+It is **not** evidence of AWS account permissions, real IAM evaluation,
+quotas or cost.
+
 ## Owner-only future deployment preparation (NOT executed)
 
 1. Choose account, region, a **unique** S3 prefix and AWS credentials
@@ -99,6 +125,7 @@ reviewers may treat the module as syntactically plausible.
 
 - Terraform module: `infra/terraform/aws-lakehouse/`
 - Offline CI: `.github/workflows/p3-terraform-review.yml`
+- Emulator apply + pipeline CI: `.github/workflows/aws-lake-emulator.yml`
 - Sources for Terraform resource schema:
   [Athena workgroup](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/athena_workgroup),
   [Glue database](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/glue_catalog_database),

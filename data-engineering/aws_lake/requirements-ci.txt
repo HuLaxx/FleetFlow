@@ -1,0 +1,8 @@
+# Pinned for the AWS lake emulator workflow; the same versions were used locally.
+boto3==1.45.8
+moto[server,s3,kinesis,dynamodb,glue,athena,iam,sts,logs]==5.2.7
+pyarrow==27.0.0
+duckdb==2.0.1
+pytest==9.1.1
+pytest-cov==7.1.0
+ruff==0.17.8
