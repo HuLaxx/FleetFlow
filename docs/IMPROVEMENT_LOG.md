@@ -85,6 +85,10 @@ was used.)
   - Producer: 5,647 records/s. Consumer: 6,072 records/s.
   - Batch commit latency: p50 76.1 ms, p95 87.6 ms, p99 111.4 ms (81 batches).
   - These are emulator-bound numbers on a shared runner, not AWS performance.
+  - A repeat on the docs commit (`fea7b1d`,
+    [run 51439437059](https://github.com/HuLaxx/FleetFlow/actions/runs/51439437059))
+    gave producer 5,200 and consumer 5,128 records/s, with p50 91.1, p95 108.5
+    and p99 136.9 ms. Run-to-run variation on shared runners is roughly 20%.
 - Earlier runs on this PR failed on emulator wiring, never on the pipeline
   logic, and each failure was fixed:
   - S3 Control bucket-tag calls needed an account-prefixed hostname.
