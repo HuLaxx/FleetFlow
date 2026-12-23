@@ -90,6 +90,9 @@ def render(artifacts: Path, needs: dict, run_url: str, sha: str) -> str:
         lines += [f"- `{d['address']}` {'/'.join(d['actions'])}: {', '.join(d['attributes'])}" for d in drift]
         lines.append("")
     lines += _checks_table(_json(e2e / "infra.json"), "Applied infrastructure read back with boto3")
+    adjustments = e2e / "emulator-adjustments.txt"
+    if adjustments.exists():
+        lines += [f"**Emulator adjustment:** {adjustments.read_text().strip()}", ""]
     lines += _checks_table(_json(e2e / "scenario.json"), "End-to-end scenario")
 
     bench = _json(e2e / "bench.json")

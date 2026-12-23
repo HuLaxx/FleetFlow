@@ -131,6 +131,22 @@ jobs:
         run: |
           set -o pipefail
           python "$PKG/ci/assert_infra.py" "$OUT/e2e/tf-outputs.json" "$OUT/e2e/infra.json" 2>&1 | tee "$OUT/e2e/logs/07-infra.log"
+      - name: Emulator adjustment - lift the TLS-only bucket policy for the pipeline run
+        # moto 5.2.7 evaluates bucket policies without request context
+        # (aws:SecureTransport is never supplied), so any Deny with a Condition
+        # matches every object call and returns 403, even over HTTPS. The policy
+        # was applied and read back above; it is removed only so the pipeline
+        # can write objects in the emulator. Real S3 evaluates the condition.
+        run: |
+          python - <<'PY' | tee "$OUT/e2e/emulator-adjustments.txt"
+          import json, os, boto3
+          out = {k: v["value"] for k, v in json.load(open(os.environ["OUT"] + "/e2e/tf-outputs.json")).items()}
+          s3 = boto3.client("s3")
+          bucket = out["raw_clean_curated_bucket"]
+          s3.delete_bucket_policy(Bucket=bucket)
+          print(f"Removed the TLS-only bucket policy from {bucket} after it was applied and read back "
+                "(moto evaluates conditional Deny statements without request context).")
+          PY
       - name: End-to-end scenario on the Terraform-created resources
         run: |
           set -o pipefail

@@ -68,10 +68,16 @@ on the pull request (with log tails when a job fails).
 ## Honest limits
 
 - **Emulator, not AWS.** moto implements the API shapes; it does not enforce IAM
-  policies, bucket policies (so the TLS-only rule is asserted as configured, not
-  exercised), Kinesis shard throughput limits (1 MB/s or 1,000 records/s write
-  and 2 MB/s read per shard) or KMS cryptography. Benchmark numbers measure this
-  code plus the emulator on a GitHub runner and are not AWS performance.
+  identity policies, Kinesis shard throughput limits (1 MB/s or 1,000 records/s
+  write and 2 MB/s read per shard) or KMS cryptography. Benchmark numbers
+  measure this code plus the emulator on a GitHub runner and are not AWS
+  performance.
+- **TLS-only bucket policy.** Terraform applies it and CI reads it back, but
+  moto 5.2.7 evaluates bucket policies without request context
+  (`aws:SecureTransport` is never set), so its conditional `Deny` returns 403
+  for every object call, even over HTTPS. CI therefore removes the policy after
+  the read-back and before the pipeline runs. On real S3 the condition is
+  evaluated and HTTPS calls (boto3's default) are allowed.
 - **Athena is not executed.** The workgroup is created and read back, but moto
   does not run SQL. `sql/vehicle_hourly.sql` is kept to functions common to
   DuckDB and Athena (Trino) and is run with DuckDB; it has not been run on Athena.
