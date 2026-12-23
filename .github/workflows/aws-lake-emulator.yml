@@ -87,6 +87,8 @@ jobs:
         run: |
           mkdir -p "$OUT/e2e/logs"
           pip install -r "$PKG/requirements-ci.txt" -e "$PKG" 2>&1 | tail -5 > "$OUT/e2e/logs/01-install.log"
+          # S3 Control requests go to <account-id>.<endpoint host>; map both names locally.
+          echo "127.0.0.1 s3control.fleetflow.test 123456789012.s3control.fleetflow.test" | sudo tee -a /etc/hosts
           nohup moto_server -H 127.0.0.1 -p 5000 > "$OUT/e2e/logs/moto-server.log" 2>&1 &
           for i in $(seq 1 30); do curl -fsS -o /dev/null "$AWS_ENDPOINT_URL/moto-api/" && break; sleep 1; done
           curl -fsS -o /dev/null "$AWS_ENDPOINT_URL/moto-api/"
