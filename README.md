@@ -124,7 +124,7 @@ The current engineering implementation is in **unmerged, stacked draft pull requ
 | Verified PostgreSQL analytics and dbt | [PR #15](https://github.com/HuLaxx/FleetFlow/pull/15) · [actual dbt build](https://github.com/HuLaxx/FleetFlow/actions/runs/44148239684) | 12 dbt data tests passed on synthetic, content-addressed GPS facts |
 | Opt-in Airflow DAG parsing | [PR #16](https://github.com/HuLaxx/FleetFlow/pull/16) · [Airflow import CI](https://github.com/HuLaxx/FleetFlow/actions/runs/44149282147) | Imported and dependency-validated; actual scheduler/worker execution still outstanding |
 | Forecast baseline evaluation | [PR #17](https://github.com/HuLaxx/FleetFlow/pull/17) | Synthetic chronological holdout; verify current CI before citing measured values |
-| Optional AWS infrastructure | [PR #18](https://github.com/HuLaxx/FleetFlow/pull/18) | Terraform definitions for review **only**; zero AWS resources provisioned |
+| Optional AWS infrastructure | [PR #18](https://github.com/HuLaxx/FleetFlow/pull/18) · [PR #45](https://github.com/HuLaxx/FleetFlow/pull/45) emulator apply | Terraform applied to a local moto emulator in CI; zero resources in any real AWS account |
 
 Read the [engineering case study](docs/FLEETFLOW_ENGINEERING_CASE_STUDY_2026.md) for exact architecture, failure modes, reproduction, and evidence limitations.
 
@@ -165,6 +165,17 @@ Alongside the dispatch app, FleetFlow has a tested batch data platform: **bronze
 | Airflow DAG | [lakehouse_daily.py](data-engineering/airflow/dags/lakehouse_daily.py) |
 | Azure lakehouse Terraform (ADLS Gen2, Databricks, Key Vault) | [infra/azure-lakehouse/](infra/azure-lakehouse/) |
 | CI | [lakehouse.yml](.github/workflows/lakehouse.yml) |
+
+## AWS stream-to-lake path (emulator-verified)
+
+GPS events also take an AWS-native route: **Kinesis -> S3 raw/clean/quarantine -> Glue catalog -> curated hourly aggregates**. A per-shard consumer writes objects with deterministic keys and only then commits a DynamoDB checkpoint, so a crash replay overwrites instead of duplicating. A compare-and-set commit fences a stale consumer. Terraform applies the module to a moto server in CI, and the pipeline then runs on the resources it created. No AWS account is used.
+
+| Piece | Where |
+| :--- | :--- |
+| Design, guarantees, how to run, limits | [data-engineering/aws_lake/README.md](data-engineering/aws_lake/README.md) |
+| Consumer, idempotent sink, checkpoints | [consumer.py](data-engineering/aws_lake/fleetflow_aws_lake/consumer.py) · [sink.py](data-engineering/aws_lake/fleetflow_aws_lake/sink.py) · [checkpoint.py](data-engineering/aws_lake/fleetflow_aws_lake/checkpoint.py) |
+| Terraform (Kinesis, DynamoDB, least-privilege IAM) | [infra/terraform/aws-lakehouse/stream.tf](infra/terraform/aws-lakehouse/stream.tf) |
+| CI and measured results | [aws-lake-emulator.yml](.github/workflows/aws-lake-emulator.yml) · [improvement log](docs/IMPROVEMENT_LOG.md) |
 
 ## Start a local dispatch
 
