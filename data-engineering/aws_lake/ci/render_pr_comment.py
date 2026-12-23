@@ -79,6 +79,16 @@ def render(artifacts: Path, needs: dict, run_url: str, sha: str) -> str:
     meanings = {"0": "no changes: applied state converged", "2": "drift: plan wants changes"}
     meaning = meanings.get(plan, "error or not run")
     lines += [f"**Versions:** {versions}", "", f"**Terraform re-plan after apply:** exit {plan} ({meaning})", ""]
+    first_file = e2e / "first-replan-exitcode.txt"
+    first = first_file.read_text().strip() if first_file.exists() else ""
+    drift = _json(e2e / "first-replan-drift.json")
+    if first == "2" and drift is not None:
+        lines += [
+            f"The first re-plan wanted {len(drift)} change(s); they were applied once more before the final re-plan:",
+            "",
+        ]
+        lines += [f"- `{d['address']}` {'/'.join(d['actions'])}: {', '.join(d['attributes'])}" for d in drift]
+        lines.append("")
     lines += _checks_table(_json(e2e / "infra.json"), "Applied infrastructure read back with boto3")
     lines += _checks_table(_json(e2e / "scenario.json"), "End-to-end scenario")
 

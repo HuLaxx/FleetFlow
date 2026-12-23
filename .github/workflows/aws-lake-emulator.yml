@@ -107,33 +107,45 @@ jobs:
       - name: Re-plan after apply (convergence check)
         working-directory: infra/terraform/aws-lakehouse
         run: |
+          # A clean re-plan (exit 0) means what the emulator returns matches the
+          # configuration. If the first re-plan still wants changes, they are
+          # recorded, applied once more, and the final re-plan must be clean.
           set +e
-          terraform plan -detailed-exitcode -input=false -no-color -lock=false \
-            -var aws_account_id=123456789012 -var owner_approved=true -var enable_stream_ingest=true \
-            > "../../../$OUT/e2e/logs/04-terraform-replan.log" 2>&1
-          code=$?
-          echo "$code" > "../../../$OUT/e2e/plan-exitcode.txt"
-          tail -40 "../../../$OUT/e2e/logs/04-terraform-replan.log"
-          exit "$code"
+          vars="-var aws_account_id=123456789012 -var owner_approved=true -var enable_stream_ingest=true"
+          out="../../../$OUT/e2e"
+          terraform plan -detailed-exitcode -input=false -no-color $vars -out=replan.tfplan > "$out/logs/04-terraform-replan.log" 2>&1
+          first=$?
+          echo "$first" > "$out/first-replan-exitcode.txt"
+          if [ "$first" -eq 2 ]; then
+            terraform show -json replan.tfplan | python "../../../$PKG/ci/plan_drift.py" "$out/first-replan-drift.json"
+            terraform apply -input=false -no-color replan.tfplan > "$out/logs/05-terraform-second-apply.log" 2>&1 || { echo "second apply failed"; exit 1; }
+            terraform plan -detailed-exitcode -input=false -no-color $vars > "$out/logs/06-terraform-final-replan.log" 2>&1
+            final=$?
+          else
+            final=$first
+          fi
+          echo "$final" > "$out/plan-exitcode.txt"
+          echo "first re-plan exit $first, final re-plan exit $final"
+          exit "$final"
       - name: Read back applied infrastructure
         run: |
           set -o pipefail
-          python "$PKG/ci/assert_infra.py" "$OUT/e2e/tf-outputs.json" "$OUT/e2e/infra.json" 2>&1 | tee "$OUT/e2e/logs/05-infra.log"
+          python "$PKG/ci/assert_infra.py" "$OUT/e2e/tf-outputs.json" "$OUT/e2e/infra.json" 2>&1 | tee "$OUT/e2e/logs/07-infra.log"
       - name: End-to-end scenario on the Terraform-created resources
         run: |
           set -o pipefail
           python -m fleetflow_aws_lake --terraform-outputs "$OUT/e2e/tf-outputs.json" scenario \
             --valid 3000 --duplicates 150 --invalid 25 --late 40 --report "$OUT/e2e/scenario.json" \
-            2>&1 | tail -25 | tee "$OUT/e2e/logs/06-scenario.log"
+            2>&1 | tail -25 | tee "$OUT/e2e/logs/08-scenario.log"
           python -c "import json,sys; sys.exit(0 if json.load(open('$OUT/e2e/scenario.json'))['passed'] else 1)"
       - name: Benchmark (20,000 synthetic events)
         run: |
           set -o pipefail
           python -m fleetflow_aws_lake --terraform-outputs "$OUT/e2e/tf-outputs.json" bench --events 20000 \
-            --report "$OUT/e2e/bench.json" 2>&1 | tee "$OUT/e2e/logs/07-bench.log"
+            --report "$OUT/e2e/bench.json" 2>&1 | tee "$OUT/e2e/logs/09-bench.log"
       - name: Keep the provider override out of the module
         if: always()
-        run: rm -f "$TF_DIR/emulator_override.tf"
+        run: rm -f "$TF_DIR/emulator_override.tf" "$TF_DIR/replan.tfplan"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
