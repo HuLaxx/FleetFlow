@@ -159,13 +159,13 @@ Alongside the dispatch app, FleetFlow has a tested batch data platform: **bronze
 | Piece | Where |
 | :--- | :--- |
 | Pipeline overview, how to run, evidence | [data-engineering/lakehouse/README.md](data-engineering/lakehouse/README.md) |
+| Delta Lake medallion from Kafka: exactly-once micro-batches, change-feed gold, late data ([details](docs/DELTA_LAKEHOUSE.md)) | [data-engineering/delta_lake/](data-engineering/delta_lake/) · [delta-lakehouse.yml](.github/workflows/delta-lakehouse.yml) |
 | PySpark silver job (idempotent, partitioned) | [lakehouse/spark_job.py](data-engineering/lakehouse/spark_job.py) |
 | Data contracts and quality gate | [lakehouse/quality.py](data-engineering/lakehouse/quality.py) |
 | dbt star schema (DuckDB + Snowflake) | [dbt_warehouse/](data-engineering/dbt_warehouse/) |
 | Airflow DAG | [lakehouse_daily.py](data-engineering/airflow/dags/lakehouse_daily.py) |
 | Azure lakehouse Terraform (ADLS Gen2, Databricks, Key Vault) | [infra/azure-lakehouse/](infra/azure-lakehouse/) |
 | CI | [lakehouse.yml](.github/workflows/lakehouse.yml) |
-| Delta Lake medallion from Kafka: exactly-once micro-batches, change-feed gold, late data ([details](docs/DELTA_LAKEHOUSE.md)) | [data-engineering/delta_lake/](data-engineering/delta_lake/) · [delta-lakehouse.yml](.github/workflows/delta-lakehouse.yml) |
 
 ## Start a local dispatch
 
