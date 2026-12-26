@@ -13,7 +13,7 @@ from fleetflow_delta.contract import (
     rejection_reason,
 )
 from fleetflow_delta.oracle import AmbiguousScenario, expected_outputs, gold_rows, hour_start, silver_row
-from fleetflow_delta.stats import percentile, summarise
+from fleetflow_delta.stats import percentile, stage_p50, summarise
 from fleetflow_delta.waves import contract_violations, wave_one, wave_two
 from streaming.synthetic_gps import T0, gps_event
 
@@ -127,3 +127,8 @@ def test_summarise():
     s = summarise([10.0, 20.0, 30.0, 40.0])
     assert s == {"n": 4, "mean": 25.0, "p50": 25.0, "p95": 38.5, "p99": 39.7, "max": 40.0}
     assert summarise([]) == {"n": 0}
+
+
+def test_stage_p50_keeps_order_and_tolerates_missing_stages():
+    batches = [{"stage_ms": {"a": 1.0, "b": 10.0}}, {"stage_ms": {"a": 3.0, "c": 5.0}}, {}]
+    assert stage_p50(batches) == {"a": 2.0, "b": 10.0, "c": 5.0}

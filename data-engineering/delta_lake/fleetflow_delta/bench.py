@@ -22,11 +22,23 @@ from fleetflow_delta.gold import refresh_gold
 from fleetflow_delta.ingest import run_stream
 from fleetflow_delta.lake import LakePaths, spark_session
 from fleetflow_delta.maintenance import optimize_zorder
-from fleetflow_delta.stats import summarise
+from fleetflow_delta.stats import stage_p50, summarise
 from streaming.synthetic_gps import gps_event, publish
 
 
-def run(bootstrap: str, topic: str, events: int, batch: int, late: int) -> dict:
+def ingest_run(spark, bootstrap: str, topic: str, batch: int) -> dict:
+    """Ingest everything in ``topic`` into a fresh lake with ``batch`` offsets per trigger."""
+    paths = LakePaths(tempfile.mkdtemp(prefix=f"fleetflow-delta-sweep-{batch}-"))
+    t = time.perf_counter()
+    metrics = run_stream(spark, paths, bootstrap=bootstrap, topic=topic, max_offsets_per_trigger=batch)
+    seconds = time.perf_counter() - t
+    rows = sum(m["input_rows"] for m in metrics)
+    return {"max_offsets_per_trigger": batch, "records": rows, "micro_batches": len(metrics),
+            "seconds": round(seconds, 2), "records_per_second": round(rows / seconds),
+            "batch_commit_ms": summarise([m["commit_ms"] for m in metrics])}
+
+
+def run(bootstrap: str, topic: str, events: int, batch: int, late: int, sweep: list[int]) -> dict:
     spark = spark_session("fleetflow-delta-bench", kafka=True)
     paths = LakePaths(tempfile.mkdtemp(prefix="fleetflow-delta-bench-"))
     # 0.0005 min apart keeps 200,000 events inside 100 minutes, within the lateness bound.
@@ -53,7 +65,8 @@ def run(bootstrap: str, topic: str, events: int, batch: int, late: int) -> dict:
     optimize = optimize_zorder(spark, paths.silver)
 
     commit_ms = [m["commit_ms"] for m in metrics]
-    last = metrics[-1] if metrics else {}
+    # Same topic (main + late events) into fresh lakes: how batch size trades latency for throughput.
+    sweeps = [ingest_run(spark, bootstrap, topic, size) for size in sweep]
     return {
         "scope": "synthetic GPS events; single-node Spark local[2] + Delta Lake on "
                  f"{platform.system()} {platform.machine()}; local Kafka broker (3 partitions)",
@@ -66,8 +79,8 @@ def run(bootstrap: str, topic: str, events: int, batch: int, late: int) -> dict:
         "micro_batches": len(metrics),
         "batch_commit_ms": summarise(commit_ms),
         "batch_commit_ms_excluding_first": summarise(commit_ms[1:]),
-        "merge_files_last_batch": {"before_skipping": last.get("merge_target_files_before_skipping"),
-                                   "after_skipping": last.get("merge_target_files_after_skipping")},
+        "stage_ms_p50": stage_p50(metrics),
+        "merge_ms_p50": summarise([m["merge_execution_ms"] for m in metrics if m["merge_execution_ms"]]).get("p50"),
         "gold_full_build": full,
         "late_wave": {
             "events": late,
@@ -76,6 +89,7 @@ def run(bootstrap: str, topic: str, events: int, batch: int, late: int) -> dict:
             "gold_incremental": incremental,
         },
         "optimize_zorder": optimize,
+        "batch_size_sweep": sweeps,
     }
 
 
@@ -83,6 +97,11 @@ def markdown(report: dict) -> str:
     c = report["batch_commit_ms"]
     g, gi = report["gold_full_build"], report["late_wave"]["gold_incremental"]
     o = report["optimize_zorder"]
+    stages = ", ".join(f"{k} {v}" for k, v in report["stage_ms_p50"].items())
+    sweep = "".join(
+        f"With {r['max_offsets_per_trigger']:,} offsets per trigger: {r['records_per_second']:,} records/s, "
+        f"commit p50 {r['batch_commit_ms'].get('p50')} ms ({r['micro_batches']} batches).\n\n"
+        for r in report["batch_size_sweep"])
     return (
         "### Delta Lake medallion benchmark (synthetic)\n\n"
         f"{report['events']:,} events from Kafka → Delta bronze + quarantine + silver MERGE in "
@@ -90,9 +109,8 @@ def markdown(report: dict) -> str:
         f"**{report['ingest_events_per_second']:,} events/s** "
         f"({report['ingest_seconds']} s, {report['silver_rows']:,} silver rows).\n\n"
         f"Per-batch commit (all three tables): p50 **{c['p50']} ms**, p95 **{c['p95']} ms**, "
-        f"p99 **{c['p99']} ms** (n={c['n']}). Last batch's MERGE read "
-        f"{report['merge_files_last_batch']['after_skipping']} of "
-        f"{report['merge_files_last_batch']['before_skipping']} silver files after data skipping.\n\n"
+        f"p99 **{c['p99']} ms** (n={c['n']}). Median time per stage (ms): {stages}.\n\n"
+        f"{sweep}"
         f"Gold full build: {g['keys_recomputed']:,} vehicle-hours in {g['seconds']} s. "
         f"Late wave of {report['late_wave']['events']:,} events: incremental gold recomputed "
         f"{gi['keys_recomputed']:,} vehicle-hours from {gi['cdf_rows']:,} change rows in {gi['seconds']} s.\n\n"
@@ -108,9 +126,11 @@ def main(argv=None) -> int:
     parser.add_argument("--events", type=int, default=200_000)
     parser.add_argument("--batch", type=int, default=5_000)
     parser.add_argument("--late", type=int, default=5_000)
+    parser.add_argument("--sweep", type=int, nargs="*", default=[20_000],
+                        help="extra batch sizes to measure on fresh lakes (ingest only)")
     parser.add_argument("--output", type=Path, default=Path("delta_bench.json"))
     args = parser.parse_args(argv)
-    report = run(args.bootstrap, args.topic, args.events, args.batch, args.late)
+    report = run(args.bootstrap, args.topic, args.events, args.batch, args.late, args.sweep)
     args.output.write_text(json.dumps(report, indent=2, default=str))
     text = markdown(report)
     print(text)

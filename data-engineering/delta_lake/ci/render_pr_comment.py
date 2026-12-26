@@ -119,9 +119,11 @@ def render(artifacts: Path, needs: dict, run_url: str, sha: str) -> str:
             ("Micro-batches (max offsets per trigger)",
              f"{bench['micro_batches']} ({bench['max_offsets_per_trigger']:,})"),
             ("Batch commit p50 / p95 / p99", f"{c['p50']} / {c['p95']} / {c['p99']} ms"),
-            ("Silver files read by the last MERGE (after / before data skipping)",
-             "{after_skipping} / {before_skipping}".format(**bench.get("merge_files_last_batch") or
-                                                          {"after_skipping": "n/a", "before_skipping": "n/a"})),
+            ("Median ms per stage", ", ".join(f"{k} {v}" for k, v in (bench.get("stage_ms_p50") or {}).items())
+             or "n/a"),
+            *[(f"Same data, {r['max_offsets_per_trigger']:,} offsets per trigger",
+               f"{r['records_per_second']:,} records/s, commit p50 {r['batch_commit_ms'].get('p50')} ms")
+              for r in bench.get("batch_size_sweep", [])],
             ("Gold full build", f"{bench['gold_full_build']['keys_recomputed']:,} keys in "
                                 f"{bench['gold_full_build']['seconds']} s"),
             ("Late wave → incremental gold", f"{gi['cdf_rows']:,} CDF rows, {gi['keys_recomputed']:,} keys "

@@ -129,10 +129,19 @@ def test_too_late_and_late_duplicates_are_counted(lake):
     assert sum(m["quarantined"] for m in m2) == 25  # the too-late events, counted once
 
 
-def test_silver_merge_skips_files_outside_the_batch_time_span(lake):
-    later = [m for m in lake["m1"] if m["batch_id"] >= 2 and m["merge_target_files_before_skipping"]]
-    assert later, "MERGE did not report file-skipping metrics"
-    assert all(m["merge_target_files_after_skipping"] < m["merge_target_files_before_skipping"] for m in later)
+def test_every_batch_records_its_stage_timings(lake):
+    for m in lake["m1"] + lake["m2"]:
+        assert set(m["stage_ms"]) == {"versions_before", "bronze", "classify", "quarantine",
+                                      "silver_merge", "versions_after"}
+        assert sum(m["stage_ms"].values()) <= m["commit_ms"] + 1
+
+
+def test_log_listing_version_matches_describe_history(spark, lake):
+    from fleetflow_delta.lake import history_version
+
+    for name in ("bronze", "quarantine", "silver", "gold", "state"):
+        path = getattr(lake["paths"], name)
+        assert latest_version(spark, path) == history_version(spark, path)
 
 
 def test_merge_condition_bounds_only_the_target():

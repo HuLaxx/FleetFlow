@@ -29,3 +29,12 @@ def summarise(values: Sequence[float], digits: int = 1) -> dict:
         "p99": round(percentile(values, 99), digits),
         "max": round(max(values), digits),
     }
+
+
+def stage_p50(batches: Sequence[dict]) -> dict:
+    """Median of each ``stage_ms`` entry across micro-batches, in first-seen order."""
+    names: list[str] = []
+    for b in batches:
+        names += [n for n in b.get("stage_ms", {}) if n not in names]
+    return {n: round(percentile([b["stage_ms"][n] for b in batches if n in b.get("stage_ms", {})], 50), 1)
+            for n in names}

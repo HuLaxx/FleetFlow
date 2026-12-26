@@ -42,6 +42,8 @@ SILVER_COLUMNS = (
     "ingest_batch_id",
 )
 WRITE_POINTS = ("after_bronze", "after_quarantine", "after_silver")
+WRITE_TABLES = ("bronze", "quarantine", "silver")
+_UNSET = object()
 
 
 class InjectedCrash(RuntimeError):
@@ -92,6 +94,10 @@ class BronzeSilverWriter:
     app_id: str
     fault: FaultInjector | None = None
     metrics: list[dict] = field(default_factory=list)
+    _latest_us: object = field(default=None, init=False, repr=False)
+
+    def __post_init__(self):
+        self._latest_us = _UNSET
 
     def __call__(self, batch: DataFrame, batch_id: int) -> None:
         started = time.perf_counter()
@@ -104,12 +110,33 @@ class BronzeSilverWriter:
         finally:
             batch.unpersist()
 
+    def _latest_event_us(self, spark: SparkSession) -> int | None:
+        """Latest event time in silver (epoch microseconds), read once, then kept here.
+
+        After each silver MERGE the value becomes max(previous, batch max). That equals
+        silver's max, because every row of the batch is now in silver, inserted or
+        already there. A restarted stream builds a new writer and reads it again.
+        """
+        if self._latest_us is _UNSET:
+            self._latest_us = (spark.read.format("delta").load(self.paths.silver)
+                               .agg(F.expr("unix_micros(max(event_time))").alias("t")).first()["t"])
+        return self._latest_us
+
     def _process(self, batch: DataFrame, batch_id: int, input_rows: int, started: float) -> dict:
         # The stream hands each batch over on a clone of the query's session. Run every
         # write on that session, so the transaction confs reach the MERGE as well.
         spark, paths = batch.sparkSession, self.paths
-        before = {name: latest_version(spark, getattr(paths, name))
-                  for name in ("bronze", "quarantine", "silver")}
+        stage: dict[str, float] = {}
+        clock = time.perf_counter()
+
+        def lap(name: str) -> None:
+            nonlocal clock
+            now = time.perf_counter()
+            stage[name] = round((now - clock) * 1000, 1)
+            clock = now
+
+        before = {name: latest_version(spark, getattr(paths, name)) for name in WRITE_TABLES}
+        lap("versions_before")
 
         bronze = batch.select(
             F.col("key").cast("string").alias("key"), F.col("value").cast("string").alias("value"),
@@ -117,20 +144,27 @@ class BronzeSilverWriter:
             F.lit(batch_id).cast("bigint").alias("ingest_batch_id"),
         )
         _append_once(bronze, paths.bronze, f"{self.app_id}:bronze", batch_id)
+        lap("bronze")
         self._fault("after_bronze", batch_id)
 
-        latest_us = (spark.read.format("delta").load(paths.silver)
-                     .agg(F.expr("unix_micros(max(event_time))").alias("t")).first()["t"])
+        latest_us = self._latest_event_us(spark)
         events = parse(batch).withColumn("ingest_batch_id", F.lit(batch_id).cast("bigint"))
         late_duplicates = 0
         if latest_us is not None:
             events, late_duplicates = _apply_lateness(spark, paths, events, latest_us)
         events = events.persist()
         try:
+            counts = events.agg(
+                F.count(F.when(F.col("rejection_reason").isNotNull(), 1)).alias("rejected"),
+                F.count(F.when(F.col("rejection_reason").isNull(), 1)).alias("valid"),
+            ).first()
+            quarantined, valid = counts["rejected"], counts["valid"]
+            lap("classify")
+
             rejected = events.where(F.col("rejection_reason").isNotNull()).select(
                 "raw_json", "rejection_reason", "kafka_partition", "kafka_offset", "ingest_batch_id")
             _append_once(rejected, paths.quarantine, f"{self.app_id}:quarantine", batch_id)
-            quarantined = rejected.count()
+            lap("quarantine")
             self._fault("after_quarantine", batch_id)
 
             first_seen = Window.partitionBy("event_id").orderBy("kafka_partition", "kafka_offset")
@@ -143,39 +177,43 @@ class BronzeSilverWriter:
             unique = (accepted.withColumn("_n", F.row_number().over(first_seen))
                       .where("_n = 1").drop("_n")
                       .withColumn("event_date", F.to_date("event_time"))).persist()
-            valid = accepted.count()
-            span = unique.agg(F.count(F.lit(1)).alias("n"),
-                              F.expr("unix_micros(min(event_time))").alias("lo"),
-                              F.expr("unix_micros(max(event_time))").alias("hi")).first()
-            in_batch_unique = span["n"]
-            with idempotent_writes(spark, f"{self.app_id}:silver", batch_id):
-                (DeltaTable.forPath(spark, paths.silver).alias("t")
-                 .merge(unique.alias("s"), merge_condition(span["lo"], span["hi"]))
-                 .whenNotMatchedInsert(values={c: f"s.{c}" for c in SILVER_COLUMNS})
-                 .execute())
-            unique.unpersist()
+            try:
+                span = unique.agg(F.count(F.lit(1)).alias("n"),
+                                  F.expr("unix_micros(min(event_time))").alias("lo"),
+                                  F.expr("unix_micros(max(event_time))").alias("hi")).first()
+                with idempotent_writes(spark, f"{self.app_id}:silver", batch_id):
+                    (DeltaTable.forPath(spark, paths.silver).alias("t")
+                     .merge(unique.alias("s"), merge_condition(span["lo"], span["hi"]))
+                     .whenNotMatchedInsert(values={c: f"s.{c}" for c in SILVER_COLUMNS})
+                     .execute())
+            finally:
+                unique.unpersist()
+            if span["hi"] is not None:
+                self._latest_us = span["hi"] if latest_us is None else max(latest_us, span["hi"])
+            lap("silver_merge")
             self._fault("after_silver", batch_id)
         finally:
             events.unpersist()
 
-        after = {name: latest_version(spark, getattr(paths, name))
-                 for name in ("bronze", "quarantine", "silver")}
+        after = {name: latest_version(spark, getattr(paths, name)) for name in WRITE_TABLES}
         merged = _merge_metrics(spark, paths.silver) if after["silver"] > before["silver"] else {}
         inserted = merged.get("inserted", 0)
+        lap("versions_after")
         return {
             "batch_id": batch_id,
             "input_rows": input_rows,
             "quarantined": quarantined,
             "valid": valid,
-            "duplicates_in_batch": valid - in_batch_unique,
+            "duplicates_in_batch": valid - span["n"],
             "late_duplicates_dropped": late_duplicates,
             "inserted": inserted,
-            "duplicates_of_existing": in_batch_unique - inserted if after["silver"] > before["silver"] else None,
-            "merge_target_files_before_skipping": merged.get("files_before_skipping"),
-            "merge_target_files_after_skipping": merged.get("files_after_skipping"),
+            "duplicates_of_existing": span["n"] - inserted if merged else None,
+            "merge_execution_ms": merged.get("execution_ms"),
+            "merge_scan_ms": merged.get("scan_ms"),
             "versions_before": before,
             "versions_after": after,
-            "skipped_as_replay": [n for n in before if after[n] == before[n]],
+            "skipped_as_replay": [n for n in WRITE_TABLES if after[n] == before[n]],
+            "stage_ms": stage,
             "commit_ms": round((time.perf_counter() - started) * 1000, 1),
         }
 
@@ -224,9 +262,10 @@ def merge_condition(lo_us: int | None, hi_us: int | None) -> str:
     """The silver MERGE condition, with target-only bounds on the batch's time span.
 
     A duplicate has the same ``event_time`` as the original, so a match can only be in
-    the batch's [min, max] event-time range. Delta uses target-only predicates to skip
-    files by their min/max statistics before the join, so each batch reads only files
-    that overlap its time span, not the whole partition.
+    the batch's [min, max] event-time range. The bounds are target-only predicates,
+    which Delta can use to skip files by their min/max statistics. That benefit is
+    not measured here, because OSS Delta does not record MERGE file-skipping counts in
+    the commit history.
     """
     key = "t.event_date = s.event_date AND t.event_id = s.event_id"
     if lo_us is None or hi_us is None:
@@ -238,14 +277,15 @@ def merge_condition(lo_us: int | None, hi_us: int | None) -> str:
 
 
 def _merge_metrics(spark: SparkSession, path: str) -> dict:
+    """Row and timing metrics Delta recorded for the latest commit (the silver MERGE)."""
     metrics = DeltaTable.forPath(spark, path).history(1).first()["operationMetrics"] or {}
 
     def as_int(name):
         return int(metrics[name]) if metrics.get(name) not in (None, "") else None
 
     return {"inserted": as_int("numTargetRowsInserted") or 0,
-            "files_before_skipping": as_int("numTargetFilesBeforeSkipping"),
-            "files_after_skipping": as_int("numTargetFilesAfterSkipping")}
+            "execution_ms": as_int("executionTimeMs"),
+            "scan_ms": as_int("scanTimeMs")}
 
 
 def run_stream(spark: SparkSession, paths: LakePaths, *, bootstrap: str, topic: str = TOPIC,

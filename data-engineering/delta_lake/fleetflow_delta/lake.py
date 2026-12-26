@@ -105,6 +105,22 @@ def idempotent_writes(spark: SparkSession, app_id: str, version: int):
 
 
 def latest_version(spark: SparkSession, path: str) -> int:
+    """The table's latest commit version.
+
+    On a local path this reads the ``_delta_log`` listing: commits are files named
+    ``%020d.json``, written by atomic rename, and log cleanup never removes the newest.
+    Reading the listing avoids a Spark job per call. Other paths use ``DESCRIBE HISTORY``.
+    """
+    local = path.removeprefix("file:") if path.startswith("file:") or "://" not in path else None
+    if local is not None:
+        log = Path(local) / "_delta_log"
+        commits = [int(p.name[:20]) for p in log.glob("*.json") if p.name[:20].isdigit()] if log.is_dir() else []
+        if commits:
+            return max(commits)
+    return history_version(spark, path)
+
+
+def history_version(spark: SparkSession, path: str) -> int:
     return DeltaTable.forPath(spark, path).history(1).first()["version"]
 
 
