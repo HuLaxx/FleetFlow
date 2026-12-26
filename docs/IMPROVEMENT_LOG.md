@@ -96,6 +96,12 @@ deltalake 1.1.4. All data **synthetic**; no cloud account or Databricks workspac
   - Three changes followed: commit versions read from the log listing, a
     driver-side watermark, and merged counts. Throughput rose 18% and p50 fell 19%.
     Shared-runner variance on earlier PRs was about 20%, so treat this as indicative.
+- Repeat on the docs commit `f3dd1d0`
+  ([run 52010552615](https://github.com/HuLaxx/FleetFlow/actions/runs/52010552615)):
+  - 54 tests and 42/42 scenario checks passed again.
+  - 1,481 events/s; p50 2,815 / p95 4,468 / p99 5,180 ms.
+  - 4,723 records/s at 20,000 offsets per trigger.
+  - Gold: full 3.0 s, incremental 4.2 s.
 - [Run 52008307954](https://github.com/HuLaxx/FleetFlow/actions/runs/52008307954) on
   `34c1592` failed one test. It asserted MERGE file-skipping counts, which OSS Delta
   does not record in the commit history. The test and the claim were removed, not
