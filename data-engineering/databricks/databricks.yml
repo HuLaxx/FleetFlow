@@ -5,6 +5,14 @@
 bundle:
   name: fleetflow-lakehouse
 
+# The jobs run scripts from sibling folders, so sync them with the bundle.
+sync:
+  paths:
+    - .
+    - ../lakehouse
+    - ../delta_lake
+    - ../streaming
+
 variables:
   lake_root:
     description: Root folder for bronze/validated/silver data (dbfs:/Volumes/... or abfss://...)
@@ -13,6 +21,9 @@ variables:
     default: "2026-01-01"
   end_date:
     default: "2026-01-30"
+  delta_root:
+    description: Root of the Delta medallion lake from data-engineering/delta_lake (silver must already exist)
+    default: /Volumes/workspace/fleetflow/delta
 
 resources:
   jobs:
@@ -30,6 +41,30 @@ resources:
               - ${var.start_date}
               - --end-date
               - ${var.end_date}
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            client: "1"
+
+    # Delta medallion: refresh gold from silver's change data feed, then compact silver.
+    # Databricks runtimes ship Delta Lake, so the job needs no extra libraries.
+    # Not yet run on a workspace; see docs/DELTA_LAKEHOUSE.md.
+    fleetflow_delta_gold:
+      name: fleetflow-delta-gold-${bundle.target}
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: refresh_gold
+          spark_python_task:
+            python_file: ../delta_lake/run_pipeline.py
+            parameters: [gold, --root, "${var.delta_root}"]
+          environment_key: default
+        - task_key: optimize_silver
+          depends_on:
+            - task_key: refresh_gold
+          spark_python_task:
+            python_file: ../delta_lake/run_pipeline.py
+            parameters: [maintain, --root, "${var.delta_root}", --vacuum-hours, "168"]
           environment_key: default
       environments:
         - environment_key: default

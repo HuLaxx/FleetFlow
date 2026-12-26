@@ -1,0 +1,204 @@
+name: FleetFlow Delta Lake medallion
+
+# Kafka -> Spark foreachBatch -> Delta bronze/quarantine/silver (exactly once per
+# micro-batch), change-data-feed gold, OPTIMIZE/VACUUM, time travel. Open-source
+# Delta Lake on a GitHub runner (the format Databricks uses); delta-rs re-reads every
+# table independently. Synthetic data only; no cloud account, no Databricks workspace.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'data-engineering/delta_lake/**'
+      - 'data-engineering/streaming/**'
+      - 'data-engineering/databricks/**'
+      - 'docs/DELTA_LAKEHOUSE.md'
+      - '.github/workflows/delta-lakehouse.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'data-engineering/delta_lake/**'
+      - 'data-engineering/streaming/**'
+      - 'data-engineering/databricks/**'
+      - 'docs/DELTA_LAKEHOUSE.md'
+      - '.github/workflows/delta-lakehouse.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleetflow-delta-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  PYTHONPATH: ${{ github.workspace }}/data-engineering:${{ github.workspace }}/data-engineering/delta_lake
+  SPARK_LOCAL_HOSTNAME: localhost
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  unit:
+    name: Spark + Delta tests, delta-rs verifier, ruff, coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: data-engineering/delta_lake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: data-engineering/delta_lake/requirements-ci.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cache Ivy (Delta and Kafka connector jars)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ivy2
+          key: ivy-delta-${{ hashFiles('data-engineering/delta_lake/requirements-ci.txt', 'data-engineering/delta_lake/fleetflow_delta/lake.py') }}
+      - name: Install
+        run: pip install -r requirements-ci.txt
+      - name: ruff
+        run: ruff check . | tee ruff.txt
+      - name: Tests (Spark tests must run, not skip)
+        env:
+          FLEETFLOW_REQUIRE_SPARK: "1"
+          COVERAGE_FILE: ${{ github.workspace }}/data-engineering/delta_lake/.coverage.unit
+        run: |
+          set -o pipefail
+          python -m pytest tests -v --junitxml=junit.xml \
+            --cov=fleetflow_delta --cov-branch --cov-report=term-missing --cov-report=json:coverage.json \
+            2>&1 | tee unit.log
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-unit
+          path: |
+            data-engineering/delta_lake/junit.xml
+            data-engineering/delta_lake/coverage.json
+            data-engineering/delta_lake/ruff.txt
+            data-engineering/delta_lake/unit.log
+            data-engineering/delta_lake/.coverage.unit
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  kafka:
+    name: Real Kafka broker -> Delta scenario (crash/replay, late data) and benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: data-engineering/delta_lake/requirements-ci.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cache Ivy (Delta and Kafka connector jars)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ivy2
+          key: ivy-delta-kafka-${{ hashFiles('data-engineering/delta_lake/requirements-ci.txt', 'data-engineering/delta_lake/fleetflow_delta/lake.py') }}
+      - name: Cache Kafka release
+        uses: actions/cache@v4
+        with:
+          path: ~/kafka-3.9.1
+          key: kafka-3.9.1-2.13
+      - name: Install
+        run: pip install -r data-engineering/delta_lake/requirements-ci.txt
+      - name: Start Kafka 3.9.1 (KRaft, no Docker; SHA-512 checked)
+        env:
+          KAFKA_LOG: kafka.log
+        run: bash data-engineering/delta_lake/ci/start_kafka.sh
+      - name: Scenario
+        env:
+          COVERAGE_FILE: .coverage.kafka
+        run: |
+          set -o pipefail
+          python -m coverage run --parallel-mode --branch --source=fleetflow_delta \
+            -m fleetflow_delta.scenario --bootstrap 127.0.0.1:9092 \
+            --root "$RUNNER_TEMP/delta-scenario" --output delta_scenario.json 2>&1 | tee scenario.log
+      - name: Benchmark (200,000 synthetic events)
+        if: always()
+        env:
+          COVERAGE_FILE: .coverage.kafka
+        run: |
+          set -o pipefail
+          python -m coverage run --parallel-mode --branch --source=fleetflow_delta \
+            -m fleetflow_delta.bench --bootstrap 127.0.0.1:9092 --events 200000 --batch 5000 \
+            --late 5000 --output delta_bench.json 2>&1 | tee bench.log
+      - name: Collect broker log
+        if: always()
+        run: tail -n 300 kafka-logs/server.log >> kafka.log 2>/dev/null || true
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-kafka
+          path: |
+            delta_scenario.json
+            delta_bench.json
+            scenario.log
+            bench.log
+            kafka.log
+            .coverage.kafka.*
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    needs: [unit, kafka]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: data-engineering/delta_lake
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Combine coverage (tests + Kafka scenario + benchmark)
+        working-directory: data-engineering/delta_lake
+        run: |
+          pip install --quiet "coverage==7.6.10"
+          shopt -s nullglob
+          files=("$GITHUB_WORKSPACE"/artifacts/delta-unit/.coverage.unit "$GITHUB_WORKSPACE"/artifacts/delta-kafka/.coverage.kafka.*)
+          if [ ${#files[@]} -gt 0 ] && python -m coverage combine --keep "${files[@]}"; then
+            python -m coverage json -o "$GITHUB_WORKSPACE/artifacts/coverage-combined.json"
+            python -m coverage report --skip-covered | tail -n 25
+          else
+            echo "No coverage data to combine"
+          fi
+      - name: Post or update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          python data-engineering/delta_lake/ci/render_pr_comment.py artifacts "$NEEDS" "$RUN_URL" "$SHA" > comment.md
+          head -c 60000 comment.md > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+                 --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- fleetflow-delta-lakehouse -->")))][-1].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@body.md > /dev/null
+          else
+            gh pr comment "$PR" --repo "$REPO" --body-file body.md
+          fi
