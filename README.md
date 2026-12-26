@@ -165,6 +165,7 @@ Alongside the dispatch app, FleetFlow has a tested batch data platform: **bronze
 | Airflow DAG | [lakehouse_daily.py](data-engineering/airflow/dags/lakehouse_daily.py) |
 | Azure lakehouse Terraform (ADLS Gen2, Databricks, Key Vault) | [infra/azure-lakehouse/](infra/azure-lakehouse/) |
 | CI | [lakehouse.yml](.github/workflows/lakehouse.yml) |
+| Delta Lake medallion from Kafka: exactly-once micro-batches, change-feed gold, late data ([details](docs/DELTA_LAKEHOUSE.md)) | [data-engineering/delta_lake/](data-engineering/delta_lake/) · [delta-lakehouse.yml](.github/workflows/delta-lakehouse.yml) |
 
 ## Start a local dispatch
 

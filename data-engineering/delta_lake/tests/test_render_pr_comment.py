@@ -18,6 +18,7 @@ def _artifacts(tmp_path, *, with_logs=True):
     (unit / "junit.xml").write_text(JUNIT)
     (unit / "coverage.json").write_text(json.dumps({"totals": {"percent_covered": 91.234}}))
     (unit / "ruff.txt").write_text("All checks passed!\n")
+    (tmp_path / "coverage-combined.json").write_text(json.dumps({"totals": {"percent_covered": 95.0}}))
     (kafka / "delta_scenario.json").write_text(json.dumps({
         "passed": 1, "failed": 1,
         "checks": [{"stage": "wave 1", "name": "a", "ok": True, "detail": "x|y"},
@@ -25,6 +26,7 @@ def _artifacts(tmp_path, *, with_logs=True):
     (kafka / "delta_bench.json").write_text(json.dumps({
         "events": 200000, "ingest_events_per_second": 1234, "micro_batches": 40,
         "max_offsets_per_trigger": 5000, "batch_commit_ms": {"p50": 1.0, "p95": 2.0, "p99": 3.0},
+        "merge_files_last_batch": {"before_skipping": 40, "after_skipping": 3},
         "gold_full_build": {"keys_recomputed": 10, "seconds": 1.5},
         "late_wave": {"gold_incremental": {"cdf_rows": 5000, "keys_recomputed": 50, "seconds": 0.9}},
         "optimize_zorder": {"active_files_before": 80, "active_files_after": 2}, "scope": "synthetic"}))
@@ -37,7 +39,8 @@ def test_render_success_and_failure_sections(tmp_path):
     needs = {"unit": {"result": "success"}, "kafka": {"result": "failure"}}
     text = r.render(_artifacts(tmp_path), needs, "https://run", "abcdef1234")
     assert text.startswith(r.MARKER)
-    assert "1 passed, 1 failed, 1 skipped" in text and "91.2%" in text
+    assert "1 passed, 1 failed, 1 skipped" in text and "91.2% from the tests" in text
+    assert "95.0% with the Kafka scenario" in text and "| 3 / 40 |" in text
     assert "`tests.test_a.bad`" in text
     assert "**ruff:** clean" in text
     assert "1 passed, 1 failed" in text and "x\\|y" in text

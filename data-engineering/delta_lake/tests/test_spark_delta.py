@@ -129,6 +129,21 @@ def test_too_late_and_late_duplicates_are_counted(lake):
     assert sum(m["quarantined"] for m in m2) == 25  # the too-late events, counted once
 
 
+def test_silver_merge_skips_files_outside_the_batch_time_span(lake):
+    later = [m for m in lake["m1"] if m["batch_id"] >= 2 and m["merge_target_files_before_skipping"]]
+    assert later, "MERGE did not report file-skipping metrics"
+    assert all(m["merge_target_files_after_skipping"] < m["merge_target_files_before_skipping"] for m in later)
+
+
+def test_merge_condition_bounds_only_the_target():
+    from fleetflow_delta.ingest import merge_condition
+
+    assert merge_condition(None, None) == "t.event_date = s.event_date AND t.event_id = s.event_id"
+    bounded = merge_condition(1, 2)
+    assert "t.event_time >= timestamp_micros(1)" in bounded and "t.event_time <= timestamp_micros(2)" in bounded
+    assert "s.event_time" not in bounded
+
+
 def test_gold_refresh_is_full_then_incremental(lake):
     assert lake["gold1"]["mode"] == "full" and lake["gold1"]["keys_recomputed"] == 20
     g2 = lake["gold2"]

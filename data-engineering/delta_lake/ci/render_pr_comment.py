@@ -77,10 +77,12 @@ def render(artifacts: Path, needs: dict, run_url: str, sha: str) -> str:
     junit = junit_summary(unit_dir / "junit.xml")
     if junit:
         cov = coverage_percent(unit_dir / "coverage.json")
+        combined = coverage_percent(artifacts / "coverage-combined.json")
         out.append(
             f"**Tests:** {junit['passed']} passed, {junit['failures'] + junit['errors']} failed, "
             f"{junit['skipped']} skipped"
-            + (f" · **coverage** of `fleetflow_delta`: {cov}%" if cov is not None else ""))
+            + (f" · **coverage** of `fleetflow_delta`: {cov}% from the tests" if cov is not None else "")
+            + (f", {combined}% with the Kafka scenario and benchmark" if combined is not None else ""))
         for name in junit["failed_names"][:15]:
             out.append(f"- ❌ `{name}`")
         out.append("")
@@ -117,6 +119,9 @@ def render(artifacts: Path, needs: dict, run_url: str, sha: str) -> str:
             ("Micro-batches (max offsets per trigger)",
              f"{bench['micro_batches']} ({bench['max_offsets_per_trigger']:,})"),
             ("Batch commit p50 / p95 / p99", f"{c['p50']} / {c['p95']} / {c['p99']} ms"),
+            ("Silver files read by the last MERGE (after / before data skipping)",
+             "{after_skipping} / {before_skipping}".format(**bench.get("merge_files_last_batch") or
+                                                          {"after_skipping": "n/a", "before_skipping": "n/a"})),
             ("Gold full build", f"{bench['gold_full_build']['keys_recomputed']:,} keys in "
                                 f"{bench['gold_full_build']['seconds']} s"),
             ("Late wave → incremental gold", f"{gi['cdf_rows']:,} CDF rows, {gi['keys_recomputed']:,} keys "

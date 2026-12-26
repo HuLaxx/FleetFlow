@@ -142,22 +142,26 @@ class BronzeSilverWriter:
                 "kafka_partition", "kafka_offset", "ingest_batch_id")
             unique = (accepted.withColumn("_n", F.row_number().over(first_seen))
                       .where("_n = 1").drop("_n")
-                      .withColumn("event_date", F.to_date("event_time")))
+                      .withColumn("event_date", F.to_date("event_time"))).persist()
             valid = accepted.count()
-            in_batch_unique = unique.count()
+            span = unique.agg(F.count(F.lit(1)).alias("n"),
+                              F.expr("unix_micros(min(event_time))").alias("lo"),
+                              F.expr("unix_micros(max(event_time))").alias("hi")).first()
+            in_batch_unique = span["n"]
             with idempotent_writes(spark, f"{self.app_id}:silver", batch_id):
                 (DeltaTable.forPath(spark, paths.silver).alias("t")
-                 .merge(unique.alias("s"),
-                        "t.event_date = s.event_date AND t.event_id = s.event_id")
+                 .merge(unique.alias("s"), merge_condition(span["lo"], span["hi"]))
                  .whenNotMatchedInsert(values={c: f"s.{c}" for c in SILVER_COLUMNS})
                  .execute())
+            unique.unpersist()
             self._fault("after_silver", batch_id)
         finally:
             events.unpersist()
 
         after = {name: latest_version(spark, getattr(paths, name))
                  for name in ("bronze", "quarantine", "silver")}
-        inserted = _merge_inserted(spark, paths.silver) if after["silver"] > before["silver"] else 0
+        merged = _merge_metrics(spark, paths.silver) if after["silver"] > before["silver"] else {}
+        inserted = merged.get("inserted", 0)
         return {
             "batch_id": batch_id,
             "input_rows": input_rows,
@@ -167,6 +171,8 @@ class BronzeSilverWriter:
             "late_duplicates_dropped": late_duplicates,
             "inserted": inserted,
             "duplicates_of_existing": in_batch_unique - inserted if after["silver"] > before["silver"] else None,
+            "merge_target_files_before_skipping": merged.get("files_before_skipping"),
+            "merge_target_files_after_skipping": merged.get("files_after_skipping"),
             "versions_before": before,
             "versions_after": after,
             "skipped_as_replay": [n for n in before if after[n] == before[n]],
@@ -193,9 +199,10 @@ def _apply_lateness(spark: SparkSession, paths: LakePaths, events: DataFrame,
     """
     lateness_us = int(ALLOWED_LATENESS.total_seconds() * 1_000_000)
     bound = F.expr(f"timestamp_micros({latest_us - lateness_us})")
-    events = events.withColumn(
-        "_too_late",
-        F.coalesce(F.col("rejection_reason").isNull() & (F.col("event_time") < bound), F.lit(False)))
+    too_late = F.coalesce(F.col("rejection_reason").isNull() & (F.col("event_time") < bound), F.lit(False))
+    if events.where(too_late).limit(1).count() == 0:
+        return events, 0  # the usual case: no need to look anything up in silver
+    events = events.withColumn("_too_late", too_late)
     candidates = (events.where("_too_late")
                   .select("event_id", F.to_date("event_time").alias("event_date")).distinct())
     known = (spark.read.format("delta").load(paths.silver).select("event_date", "event_id")
@@ -213,10 +220,32 @@ def _apply_lateness(spark: SparkSession, paths: LakePaths, events: DataFrame,
     return events, late_duplicates
 
 
-def _merge_inserted(spark: SparkSession, path: str) -> int:
-    last = DeltaTable.forPath(spark, path).history(1).first()
-    metrics = last["operationMetrics"] or {}
-    return int(metrics.get("numTargetRowsInserted", 0))
+def merge_condition(lo_us: int | None, hi_us: int | None) -> str:
+    """The silver MERGE condition, with target-only bounds on the batch's time span.
+
+    A duplicate has the same ``event_time`` as the original, so a match can only be in
+    the batch's [min, max] event-time range. Delta uses target-only predicates to skip
+    files by their min/max statistics before the join, so each batch reads only files
+    that overlap its time span, not the whole partition.
+    """
+    key = "t.event_date = s.event_date AND t.event_id = s.event_id"
+    if lo_us is None or hi_us is None:
+        return key
+    return (f"{key} AND t.event_time >= timestamp_micros({int(lo_us)}) "
+            f"AND t.event_time <= timestamp_micros({int(hi_us)}) "
+            f"AND t.event_date >= to_date(timestamp_micros({int(lo_us)})) "
+            f"AND t.event_date <= to_date(timestamp_micros({int(hi_us)}))")
+
+
+def _merge_metrics(spark: SparkSession, path: str) -> dict:
+    metrics = DeltaTable.forPath(spark, path).history(1).first()["operationMetrics"] or {}
+
+    def as_int(name):
+        return int(metrics[name]) if metrics.get(name) not in (None, "") else None
+
+    return {"inserted": as_int("numTargetRowsInserted") or 0,
+            "files_before_skipping": as_int("numTargetFilesBeforeSkipping"),
+            "files_after_skipping": as_int("numTargetFilesAfterSkipping")}
 
 
 def run_stream(spark: SparkSession, paths: LakePaths, *, bootstrap: str, topic: str = TOPIC,

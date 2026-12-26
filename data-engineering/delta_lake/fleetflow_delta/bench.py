@@ -53,6 +53,7 @@ def run(bootstrap: str, topic: str, events: int, batch: int, late: int) -> dict:
     optimize = optimize_zorder(spark, paths.silver)
 
     commit_ms = [m["commit_ms"] for m in metrics]
+    last = metrics[-1] if metrics else {}
     return {
         "scope": "synthetic GPS events; single-node Spark local[2] + Delta Lake on "
                  f"{platform.system()} {platform.machine()}; local Kafka broker (3 partitions)",
@@ -65,6 +66,8 @@ def run(bootstrap: str, topic: str, events: int, batch: int, late: int) -> dict:
         "micro_batches": len(metrics),
         "batch_commit_ms": summarise(commit_ms),
         "batch_commit_ms_excluding_first": summarise(commit_ms[1:]),
+        "merge_files_last_batch": {"before_skipping": last.get("merge_target_files_before_skipping"),
+                                   "after_skipping": last.get("merge_target_files_after_skipping")},
         "gold_full_build": full,
         "late_wave": {
             "events": late,
@@ -87,7 +90,9 @@ def markdown(report: dict) -> str:
         f"**{report['ingest_events_per_second']:,} events/s** "
         f"({report['ingest_seconds']} s, {report['silver_rows']:,} silver rows).\n\n"
         f"Per-batch commit (all three tables): p50 **{c['p50']} ms**, p95 **{c['p95']} ms**, "
-        f"p99 **{c['p99']} ms** (n={c['n']}).\n\n"
+        f"p99 **{c['p99']} ms** (n={c['n']}). Last batch's MERGE read "
+        f"{report['merge_files_last_batch']['after_skipping']} of "
+        f"{report['merge_files_last_batch']['before_skipping']} silver files after data skipping.\n\n"
         f"Gold full build: {g['keys_recomputed']:,} vehicle-hours in {g['seconds']} s. "
         f"Late wave of {report['late_wave']['events']:,} events: incremental gold recomputed "
         f"{gi['keys_recomputed']:,} vehicle-hours from {gi['cdf_rows']:,} change rows in {gi['seconds']} s.\n\n"

@@ -63,6 +63,7 @@ jobs:
       - name: Tests (Spark tests must run, not skip)
         env:
           FLEETFLOW_REQUIRE_SPARK: "1"
+          COVERAGE_FILE: ${{ github.workspace }}/data-engineering/delta_lake/.coverage.unit
         run: |
           set -o pipefail
           python -m pytest tests -v --junitxml=junit.xml \
@@ -78,6 +79,8 @@ jobs:
             data-engineering/delta_lake/coverage.json
             data-engineering/delta_lake/ruff.txt
             data-engineering/delta_lake/unit.log
+            data-engineering/delta_lake/.coverage.unit
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -113,15 +116,21 @@ jobs:
           KAFKA_LOG: kafka.log
         run: bash data-engineering/delta_lake/ci/start_kafka.sh
       - name: Scenario
+        env:
+          COVERAGE_FILE: .coverage.kafka
         run: |
           set -o pipefail
-          python -m fleetflow_delta.scenario --bootstrap 127.0.0.1:9092 \
+          python -m coverage run --parallel-mode --branch --source=fleetflow_delta \
+            -m fleetflow_delta.scenario --bootstrap 127.0.0.1:9092 \
             --root "$RUNNER_TEMP/delta-scenario" --output delta_scenario.json 2>&1 | tee scenario.log
       - name: Benchmark (200,000 synthetic events)
         if: always()
+        env:
+          COVERAGE_FILE: .coverage.kafka
         run: |
           set -o pipefail
-          python -m fleetflow_delta.bench --bootstrap 127.0.0.1:9092 --events 200000 --batch 5000 \
+          python -m coverage run --parallel-mode --branch --source=fleetflow_delta \
+            -m fleetflow_delta.bench --bootstrap 127.0.0.1:9092 --events 200000 --batch 5000 \
             --late 5000 --output delta_bench.json 2>&1 | tee bench.log
       - name: Collect broker log
         if: always()
@@ -137,6 +146,8 @@ jobs:
             scenario.log
             bench.log
             kafka.log
+            .coverage.kafka.*
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -151,10 +162,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: data-engineering/delta_lake/ci
+          sparse-checkout: data-engineering/delta_lake
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Combine coverage (tests + Kafka scenario + benchmark)
+        working-directory: data-engineering/delta_lake
+        run: |
+          pip install --quiet "coverage==7.6.10"
+          shopt -s nullglob
+          files=("$GITHUB_WORKSPACE"/artifacts/delta-unit/.coverage.unit "$GITHUB_WORKSPACE"/artifacts/delta-kafka/.coverage.kafka.*)
+          if [ ${#files[@]} -gt 0 ] && python -m coverage combine --keep "${files[@]}"; then
+            python -m coverage json -o "$GITHUB_WORKSPACE/artifacts/coverage-combined.json"
+            python -m coverage report --skip-covered | tail -n 25
+          else
+            echo "No coverage data to combine"
+          fi
       - name: Post or update the PR comment
         env:
           GH_TOKEN: ${{ github.token }}
