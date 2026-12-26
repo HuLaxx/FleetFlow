@@ -49,3 +49,12 @@ data/lakehouse/
 # Spark Structured Streaming local output and benchmark
 data/streaming/
 stream_bench.json
+
+# Delta lakehouse CI / local outputs
+data-engineering/delta_lake/junit.xml
+data-engineering/delta_lake/coverage.json
+data-engineering/delta_lake/ruff.txt
+data-engineering/delta_lake/*.log
+delta_scenario.json
+delta_bench.json
+kafka-logs/
