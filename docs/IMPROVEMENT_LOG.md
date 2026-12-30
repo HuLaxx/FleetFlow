@@ -117,6 +117,17 @@ cannot reach a broker or Maven. All data **synthetic**.)
     - The single-threaded Python reference ran at 38,215 records/s on the same
       log, without Kafka, the state store or checkpoints.
 
+- Repeat on the docs commit `c55683d`
+  ([run 52865428160](https://github.com/HuLaxx/FleetFlow/actions/runs/52865428160)):
+  - The same 40 tests, 11/11 scenario checks and 140 = 140 alerts, with
+    identical scores.
+  - Throughput 3,395 records/s, micro-batch p50 2,372 / p95 3,240 / p99
+    7,288 ms. Latency run: 496 records/s, p50 1,733 ms.
+  - The Python reference ran at 30,590 records/s.
+  - Throughput is about 17% below the first run on the same code path, which is
+    shared-runner variance. Treat about 3,400-4,100 records/s as the range for
+    this setup.
+
 **Status:** COMPLETED & VERIFIED (real Kafka broker and Spark on a CI runner; synthetic data)
 
 **Not done / honest limits:**
