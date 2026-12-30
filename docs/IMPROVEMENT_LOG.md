@@ -10,6 +10,101 @@ the Backend Tests/lint fix (#1), the routing benchmark (#11, #20), Kafka
 ingestion (#2, #7, #8) and the dispatch API (#4-#6). Entries here avoid
 duplicating them.
 
+## 2026-12-30 - Streaming anomaly detection on GPS telemetry: stateful Spark, event-time timeouts, exactly-once alerts
+
+**Branch:** `improve/telemetry-anomaly-20261230` (PR #47). All four backlog items
+already had open, green PRs (#38, #39, #40, #42), and #43, #45 and #46 were also
+open and green. None needed fixing, so this run took a gap that no branch covered:
+FleetFlow had no anomaly detection, and no stateful streaming. Both appear in the
+£70k+ data and ML engineering ads.
+
+**What changed**
+
+- `data-engineering/telemetry_anomaly/` (package `fleetflow_anomaly`):
+  - `stream.py`: Kafka → the shared GPS v1 `parse()` → 2-minute watermark →
+    `groupBy(vehicle_id).applyInPandasWithState` with `EventTimeTimeout` and the
+    RocksDB state store → a `foreachBatch` sink that overwrites
+    `alerts/batch_id=N`, so a replayed batch rewrites its own rows.
+  - `detectors.py`, three pure detectors:
+    - `gps_teleport`: implied speed net of accuracy radii, rejection of the bad
+      fix, re-anchoring after 3 consecutive rejections;
+    - `speed_spike`: EWMA z-score **and** a cross-check against the GPS track;
+    - `signal_lost`: raised by the timeout while the vehicle is silent, or on
+      resume, once, with the same alert id either way.
+  - `reference.py`: a single pass over the log as stored (partition, offset), with
+    an independent Python contract check. The stream must equal it exactly.
+  - `synthetic.py`: a **synthetic** fleet with labelled anomalies whose magnitudes
+    span the thresholds, plus hard negatives (motorway stretches, poor GPS, short
+    gaps, out-of-order fixes, duplicates, invalid records).
+  - `evaluate.py` + `gate.json`: precision, recall and F1, threshold sweeps, CI
+    floors.
+  - `scenario.py`, `bench.py`: a real-broker scenario (crash after batch 3,
+    replay, idle re-run, second wave, gate) and a benchmark. Both also run on a
+    file source.
+- `.github/workflows/telemetry-anomaly.yml` has three jobs:
+  - tests with Spark required, plus ruff and coverage;
+  - a Kafka 3.9.1 service with three 3-partition topics, running the scenario
+    and two benchmarks (200,000 records at 10,000 per batch; 40,000 at 1,000);
+  - a job that combines coverage and posts one PR comment, with log tails on
+    failure.
+- Docs: [TELEMETRY_ANOMALY_DETECTION.md](TELEMETRY_ANOMALY_DETECTION.md), the
+  package README, a README section, and skills evidence rows.
+
+**Finding during the work:** the first spike detector (z-score only) raised 34
+false alerts on a 60-vehicle, 120-minute synthetic set, all on motorway vehicles.
+Once a reading was alerted, the baseline stopped learning and never caught up.
+Adding the GPS-track cross-check took that to 0. The margin sweep keeps it
+measured: on the CI scenario data, disabling the check gives 9 false positives.
+
+**Evidence** (local, 2026-12-30: Python 3.11, OpenJDK 17, Spark 3.5.3 `local[2]`,
+RocksDB state store, **file source replaying a Kafka-shaped log**; this sandbox
+cannot reach a broker or Maven. All data **synthetic**.)
+
+- Tests: 40 passed, 0 skipped with `FLEETFLOW_REQUIRE_SPARK=1`. They include
+  parity at 1 and 12 micro-batches, crash and replay, an append-sink control that
+  does duplicate, state across runs, and a timeout firing while a vehicle is
+  silent. Line+branch coverage of `fleetflow_anomaly` is 85%. ruff is clean.
+- Scenario (seed 7: 60 vehicles, 180 min, 21,307 records, about 500 per batch):
+  11/11 checks passed.
+  - A crash was injected after batch 3's sink write; the restart re-ran batch 3.
+  - Spark produced 140 alerts and the reference 140, identical, after wave 1 and
+    after both waves.
+  - The idle re-run read 0 rows.
+  - 85/85 invalid records were quarantined, and 560 late or duplicate fixes were
+    skipped.
+  - Scores:
+    - teleport: P 1.000, R 0.955 (64/67);
+    - spike: P 1.000, R 0.828 (48/58);
+    - gap: P 1.000, R 1.000 (28/28).
+  - All 13 misses are below the physical thresholds: jumps of 1.27-1.65 km and
+    glitches of 85.6-97.2 km/h, plus one 127.8 km/h glitch on a vehicle already at
+    motorway speed.
+  - The timeout raised 8 of the 28 gaps while the vehicle was still silent, p50
+    405 s / p95 494 s after its last fix.
+- Benchmark (file source, 39,366 records, 100 vehicles, 20 batches of about
+  2,000): 1,361 records/s. Micro-batch p50 1,197 / p95 1,893 / p99 4,726 ms. Peak
+  state 100 rows. The alerts equal the reference. The single-threaded Python
+  reference ran at 94,877 records/s on the same log.
+- CI: the first run on PR #47
+  ([run 52838865427](https://github.com/HuLaxx/FleetFlow/actions/runs/52838865427))
+  was still queued after 30 minutes when this entry was written. Every workflow on
+  the branch was queued, including the 3-minute hygiene check, so the cause is
+  runner capacity, not this change. The real-broker scenario and benchmark numbers
+  will be added from that run.
+
+**Status:** IMPLEMENTED BUT NOT VERIFIED in CI. Verified locally with the file
+source; the real-Kafka path has not run yet.
+
+**Not done / honest limits:**
+
+- Synthetic data only. The scores show the detectors find what the generator
+  planted; they are not field accuracy.
+- Spark's watermark is global, so heavy partition skew could raise `signal_lost`
+  early. The 2-minute delay bounds that risk; it does not remove it.
+- The alerts land in Parquet. They are not wired to the observability webhook
+  sink or to Prometheus yet.
+- Single-node Spark; not cluster numbers; nothing is deployed.
+
 ## 2026-11-23 - Pipeline observability: run metrics, dbt source freshness, failure alerts
 
 **Branch:** `improve/pipeline-observability-20261123` (backlog item 4)

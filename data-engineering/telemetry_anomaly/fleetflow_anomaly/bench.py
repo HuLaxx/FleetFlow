@@ -77,6 +77,7 @@ def main(argv=None) -> int:
         "stream_wall_s": round(result.wall_s, 2),
         "records_per_s_end_to_end": round(records / result.wall_s) if result.wall_s else None,
         "micro_batch_ms": percentiles(b["trigger_ms"] for b in busy),
+        "micro_batch_ms_each": [b["trigger_ms"] for b in busy],
         "records_per_batch": round(records / len(busy)) if busy else 0,
         "state_rows_peak": max((b["state_rows"] or 0 for b in result.batches), default=0),
         "state_memory_bytes_peak": max((b["state_memory_bytes"] or 0 for b in result.batches), default=0),

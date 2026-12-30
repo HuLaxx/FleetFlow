@@ -29,8 +29,9 @@ Three anomaly types:
     Alerted values do not update the baseline, so one glitch does not mask the
     next. The track cross-check is what separates a sensor glitch from a vehicle
     joining a motorway: without it, the first design (z-score only) raised 34
-    false alerts on 14 synthetic motorway vehicles, because the baseline never
-    caught up once the alerts stopped it learning.
+    false alerts on a 60-vehicle, 120-minute synthetic development set (14
+    motorway vehicles), because the baseline never caught up once the alerts
+    stopped it learning.
 
 ``signal_lost``
     No fix for more than ``signal_lost_s``. Detected either by an event-time
