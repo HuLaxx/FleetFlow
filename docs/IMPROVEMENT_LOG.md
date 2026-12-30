@@ -85,15 +85,39 @@ cannot reach a broker or Maven. All data **synthetic**.)
   2,000): 1,361 records/s. Micro-batch p50 1,197 / p95 1,893 / p99 4,726 ms. Peak
   state 100 rows. The alerts equal the reference. The single-threaded Python
   reference ran at 94,877 records/s on the same log.
-- CI: the first run on PR #47
-  ([run 52838865427](https://github.com/HuLaxx/FleetFlow/actions/runs/52838865427))
-  was still queued after 30 minutes when this entry was written. Every workflow on
-  the branch was queued, including the 3-minute hygiene check, so the cause is
-  runner capacity, not this change. The real-broker scenario and benchmark numbers
-  will be added from that run.
+- **CI, [run 52842262618](https://github.com/HuLaxx/FleetFlow/actions/runs/52842262618) on commit `39770ab`** (GitHub-hosted ubuntu-latest, Python 3.11,
+  Temurin 17, Spark 3.5.3 `local[2]`, RocksDB state store, real Kafka 3.9.1 broker
+  with 3-partition topics; synthetic data). The first run (52838865427) sat
+  queued for about 2.5 h, as did every other workflow on the branch, and was then
+  superseded and cancelled.
+  - Tests: 40 passed, 0 failed, 0 skipped. Line+branch coverage is 85.1% from the
+    tests and 95.8% combined with the Kafka scenario and benchmarks. ruff clean.
+  - Real-broker scenario: 11/11 checks passed.
+    - A crash was injected after batch 3's sink write; the restart re-ran batch 3.
+    - Spark and the reference both produced 140 alerts, identical after wave 1
+      and after both waves, with no alert id written twice.
+    - The idle re-run read 0 rows.
+    - 85/85 invalid records were quarantined, and 560 late or duplicate fixes
+      were skipped (21,307 records over 3 partitions).
+    - Detected via: fixes 112, resume 20, timeout 8.
+    - Scores, identical to the local run:
+      - teleport: P 1.000 / R 0.955 / F1 0.977;
+      - spike: P 1.000 / R 0.828 / F1 0.906;
+      - gap: P 1.000 / R 1.000 / F1 1.000.
+    - Timeout alerts came p50 460 s / p95 509 s after the vehicle's last fix.
+  - Benchmarks (Kafka → stateful detection → idempotent sink):
+    - Throughput: 201,619 records over 200 vehicles, 21 batches of about 9,601:
+      **4,082 records/s**. Micro-batch p50 2,025 / p95 2,666 / p99 5,665 ms; 200
+      state rows; alerts equal the reference.
+    - Latency: 39,434 records over 100 vehicles, 40 batches of about 986: 562
+      records/s. Micro-batch p50 1,577 / p95 2,003 / p99 4,270 ms; alerts equal
+      the reference.
+    - Fixed per-batch overhead (checkpoint, state-store commit, Python worker
+      round trip) dominates small batches.
+    - The single-threaded Python reference ran at 38,215 records/s on the same
+      log, without Kafka, the state store or checkpoints.
 
-**Status:** IMPLEMENTED BUT NOT VERIFIED in CI. Verified locally with the file
-source; the real-Kafka path has not run yet.
+**Status:** COMPLETED & VERIFIED (real Kafka broker and Spark on a CI runner; synthetic data)
 
 **Not done / honest limits:**
 

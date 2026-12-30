@@ -63,7 +63,20 @@ An alert is a true positive when its (vehicle, type, anchor fix) matches a label
 
 ## Results
 
-**Status: verified locally; the CI run is pending.** When this was written, every GitHub Actions job for PR #47 had sat in the queue for over 30 minutes, including the repository's 3-minute hygiene check. The real-broker numbers will come from that run and be recorded in [IMPROVEMENT_LOG.md](IMPROVEMENT_LOG.md). Everything below was run locally on 2026-12-30: Python 3.11, OpenJDK 17, Spark 3.5.3 `local[2]`, RocksDB state store. Each run used the **file source** that replays the same Kafka-shaped log (value, partition, offset), because this sandbox cannot reach a Kafka broker or Maven.
+**CI, [run 52842262618](https://github.com/HuLaxx/FleetFlow/actions/runs/52842262618) on commit `39770ab`** (GitHub-hosted runner, Python 3.11, Temurin 17, Spark 3.5.3 `local[2]`, RocksDB state store, **real Kafka 3.9.1 broker** with 3-partition topics):
+
+- **Tests:** 40 passed and 0 skipped. Line+branch coverage 85.1% from the tests, 95.8% with the Kafka scenario and benchmarks.
+- **Scenario:** 11/11 checks passed, with the same 140 = 140 alerts and the same scores as the local run below. Timeout alerts came p50 460 s / p95 509 s after the last fix.
+- **Benchmarks:**
+
+| run | records | micro-batches | records/s | micro-batch p50 / p95 / p99 ms | parity |
+| :--- | ---: | :--- | ---: | :--- | :--- |
+| throughput (200 vehicles) | 201,619 | 21 × ~9,601 | **4,082** | 2,025 / 2,666 / 5,665 | equal |
+| latency (100 vehicles) | 39,434 | 40 × ~986 | 562 | 1,577 / 2,003 / 4,270 | equal |
+
+Fixed per-batch cost dominates small batches: checkpointing, the state-store commit and the round trip to the Python workers. The single-threaded Python reference processed the same log at 38,215 records/s. These are single-node numbers on a shared runner.
+
+The detailed figures below are from the local run on 2026-12-30, which replayed the same Kafka-shaped log from files.
 
 **Tests:** 40 passed, none skipped (`FLEETFLOW_REQUIRE_SPARK=1`); 85% line+branch coverage of `fleetflow_anomaly`; ruff clean.
 
