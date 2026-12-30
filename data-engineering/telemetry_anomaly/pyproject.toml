@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fleetflow-anomaly"
+version = "0.1.0"
+description = "Stateful Spark Structured Streaming anomaly detection on FleetFlow GPS telemetry."
+requires-python = ">=3.10"
+dependencies = ["pyspark>=3.5,<3.6", "pandas>=2.0", "pyarrow>=12"]
+
+[tool.setuptools.packages.find]
+include = ["fleetflow_anomaly*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["ignore::FutureWarning", "ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101", "S311"]

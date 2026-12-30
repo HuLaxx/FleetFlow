@@ -1,0 +1,5 @@
+{
+  "_comment": "CI floors for the default thresholds on the seeded SYNTHETIC scenario (seed 7, 60 vehicles, 180 minutes). A regression guard, not a field accuracy claim.",
+  "min_precision": {"gps_teleport": 0.95, "speed_spike": 0.95, "signal_lost": 0.95},
+  "min_recall": {"gps_teleport": 0.85, "speed_spike": 0.75, "signal_lost": 0.95}
+}
