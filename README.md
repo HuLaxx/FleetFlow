@@ -34,7 +34,7 @@ FleetFlow investigates both sides of that problem: a *planning path* for route o
 | **Constraints become real** | Which loads and time windows must the solution respect? | [OR-Tools route solver](ml/route_optimizer.py) |
 | **A route is proposed** | Can a request produce a feasible candidate plan? | [Optimization API](backend/src/api/routes/optimization.py) |
 | **The fleet starts moving** | Can location events reach the tracking interface? | [GPS consumer](backend/src/consumers/gps_consumer.py) · [WebSocket server](backend/src/websocket_server.py) |
-| **Conditions change** | How might deviations, late arrivals or hotspots be detected? | [Event processing module](data-engineering/python_stream_processor/stream_processor.py) |
+| **Conditions change** | Which vehicle just jumped, misreported its speed or went silent? | [Stateful streaming anomaly detection](data-engineering/telemetry_anomaly/) · [design and evidence](docs/TELEMETRY_ANOMALY_DETECTION.md) |
 
 **Verification note:** draft [PR #9](https://github.com/HuLaxx/FleetFlow/pull/9) passed a real local authenticated browser → API → PostgreSQL outbox → Redpanda → GPS consumer → PostGIS → WebSocket journey ([exact CI evidence](https://github.com/HuLaxx/FleetFlow/actions/runs/43927262403)). That is **not** proof that the hosted site uses a live backend or that these unmerged changes are deployed. The event-processing module is explicitly filed under **python_stream_processor**, not Flink. It remains a simplified Python example, not an Apache Flink job, a production event-time engine or a verified component of the dispatch golden path.
 
@@ -165,6 +165,17 @@ Alongside the dispatch app, FleetFlow has a tested batch data platform: **bronze
 | Airflow DAG | [lakehouse_daily.py](data-engineering/airflow/dags/lakehouse_daily.py) |
 | Azure lakehouse Terraform (ADLS Gen2, Databricks, Key Vault) | [infra/azure-lakehouse/](infra/azure-lakehouse/) |
 | CI | [lakehouse.yml](.github/workflows/lakehouse.yml) |
+
+## Streaming anomaly detection
+
+Spark Structured Streaming keeps per-vehicle state on the Kafka GPS stream (`applyInPandasWithState`, RocksDB state store, event-time timeouts) and raises `gps_teleport`, `speed_spike` and `signal_lost` alerts through a sink that stays exactly once across crashes. CI requires the alerts to equal a single-pass reference over the stored log, and scores them against labelled **synthetic** anomalies with a precision/recall gate. Measured results and limits: [docs/TELEMETRY_ANOMALY_DETECTION.md](docs/TELEMETRY_ANOMALY_DETECTION.md).
+
+| Piece | Where |
+| :--- | :--- |
+| Detectors (pure Python) | [detectors.py](data-engineering/telemetry_anomaly/fleetflow_anomaly/detectors.py) |
+| Stateful Spark job and idempotent sink | [stream.py](data-engineering/telemetry_anomaly/fleetflow_anomaly/stream.py) |
+| Reference, evaluation and gate | [reference.py](data-engineering/telemetry_anomaly/fleetflow_anomaly/reference.py) · [evaluate.py](data-engineering/telemetry_anomaly/fleetflow_anomaly/evaluate.py) · [gate.json](data-engineering/telemetry_anomaly/gate.json) |
+| CI (real Kafka broker, benchmark, PR comment) | [telemetry-anomaly.yml](.github/workflows/telemetry-anomaly.yml) |
 
 ## Start a local dispatch
 

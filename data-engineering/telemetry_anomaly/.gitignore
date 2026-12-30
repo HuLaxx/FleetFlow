@@ -1,0 +1,7 @@
+.coverage*
+coverage.json
+junit.xml
+unit.log
+ruff.txt
+anomaly_*.json
+*.log

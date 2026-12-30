@@ -1,0 +1,215 @@
+name: FleetFlow telemetry anomaly detection
+
+# Kafka GPS stream -> Spark Structured Streaming with per-vehicle state
+# (applyInPandasWithState, RocksDB state store, event-time timeouts) -> anomaly
+# alerts through an idempotent per-batch sink. Checked against a single-pass
+# reference, a crash/replay, and labelled SYNTHETIC anomalies with a
+# precision/recall gate. No cloud account; nothing is deployed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'data-engineering/telemetry_anomaly/**'
+      - 'data-engineering/streaming/gps_structured_stream.py'
+      - 'docs/TELEMETRY_ANOMALY_DETECTION.md'
+      - '.github/workflows/telemetry-anomaly.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'data-engineering/telemetry_anomaly/**'
+      - 'data-engineering/streaming/gps_structured_stream.py'
+      - 'docs/TELEMETRY_ANOMALY_DETECTION.md'
+      - '.github/workflows/telemetry-anomaly.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleetflow-telemetry-anomaly-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  PYTHONPATH: ${{ github.workspace }}/data-engineering:${{ github.workspace }}/data-engineering/telemetry_anomaly
+  SPARK_LOCAL_HOSTNAME: localhost
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  unit:
+    name: Detector, reference and Spark streaming tests, ruff, coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: data-engineering/telemetry_anomaly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: data-engineering/telemetry_anomaly/requirements-ci.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install
+        run: pip install -r requirements-ci.txt
+      - name: ruff
+        run: |
+          set -o pipefail
+          ruff check . 2>&1 | tee ruff.txt
+      - name: Tests (Spark tests must run, not skip)
+        env:
+          FLEETFLOW_REQUIRE_SPARK: "1"
+          COVERAGE_FILE: ${{ github.workspace }}/data-engineering/telemetry_anomaly/.coverage.unit
+        run: |
+          set -o pipefail
+          python -m pytest tests -v --junitxml=junit.xml \
+            --cov=fleetflow_anomaly --cov-branch --cov-report=term-missing --cov-report=json:coverage.json \
+            2>&1 | tee unit.log
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anomaly-unit
+          path: |
+            data-engineering/telemetry_anomaly/junit.xml
+            data-engineering/telemetry_anomaly/coverage.json
+            data-engineering/telemetry_anomaly/ruff.txt
+            data-engineering/telemetry_anomaly/unit.log
+            data-engineering/telemetry_anomaly/.coverage.unit
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  kafka:
+    name: Real Kafka broker scenario (crash/replay, two waves, quality gate) and benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      kafka:
+        image: apache/kafka:3.9.1
+        ports:
+          - 9092:9092
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: data-engineering/telemetry_anomaly/requirements-ci.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cache Ivy (Spark Kafka connector)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ivy2
+          key: ivy-spark-kafka-3.5.3
+      - name: Install
+        run: pip install -r data-engineering/telemetry_anomaly/requirements-ci.txt
+      - name: Wait for the broker, then create 3-partition topics
+        env:
+          KAFKA_CONTAINER: ${{ job.services.kafka.id }}
+        run: |
+          for i in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/9092) 2>/dev/null && break; sleep 2; done
+          for topic in gps.anomaly.scenario gps.anomaly.bench gps.anomaly.bench.small; do
+            docker exec "$KAFKA_CONTAINER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+              --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 1
+          done
+          docker exec "$KAFKA_CONTAINER" /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe \
+            | tee kafka.log
+      - name: Scenario (crash after batch 3, replay, idle re-run, second wave, gate)
+        env:
+          COVERAGE_FILE: .coverage.kafka
+        run: |
+          set -o pipefail
+          python -m coverage run --parallel-mode --branch --source=fleetflow_anomaly \
+            -m fleetflow_anomaly.scenario --bootstrap 127.0.0.1:9092 --topic gps.anomaly.scenario \
+            --root "$RUNNER_TEMP/anomaly-scenario" --output anomaly_scenario.json 2>&1 | tee scenario.log
+      - name: Benchmark, throughput (200,000 synthetic records, 10,000 per micro-batch)
+        if: always()
+        env:
+          COVERAGE_FILE: .coverage.kafka
+        run: |
+          set -o pipefail
+          python -m coverage run --parallel-mode --branch --source=fleetflow_anomaly \
+            -m fleetflow_anomaly.bench --bootstrap 127.0.0.1:9092 --topic gps.anomaly.bench \
+            --events 200000 --vehicles 200 --max-offsets 10000 --output anomaly_bench.json 2>&1 | tee bench.log
+      - name: Benchmark, latency (40,000 synthetic records, 1,000 per micro-batch)
+        if: always()
+        env:
+          COVERAGE_FILE: .coverage.kafka
+        run: |
+          set -o pipefail
+          python -m coverage run --parallel-mode --branch --source=fleetflow_anomaly \
+            -m fleetflow_anomaly.bench --bootstrap 127.0.0.1:9092 --topic gps.anomaly.bench.small \
+            --events 40000 --vehicles 100 --max-offsets 1000 --seed 12 --output anomaly_bench_small.json \
+            2>&1 | tee -a bench.log
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anomaly-kafka
+          path: |
+            anomaly_scenario.json
+            anomaly_bench.json
+            anomaly_bench_small.json
+            scenario.log
+            bench.log
+            kafka.log
+            .coverage.kafka.*
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    needs: [unit, kafka]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: data-engineering/telemetry_anomaly
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Combine coverage (tests + Kafka scenario + benchmarks)
+        working-directory: data-engineering/telemetry_anomaly
+        run: |
+          pip install --quiet "coverage==7.6.10"
+          shopt -s nullglob
+          files=("$GITHUB_WORKSPACE"/artifacts/anomaly-unit/.coverage.unit "$GITHUB_WORKSPACE"/artifacts/anomaly-kafka/.coverage.kafka.*)
+          if [ ${#files[@]} -gt 0 ] && python -m coverage combine --keep "${files[@]}"; then
+            python -m coverage json -o "$GITHUB_WORKSPACE/artifacts/coverage-combined.json"
+            python -m coverage report | tail -n 15
+          else
+            echo "No coverage data to combine"
+          fi
+      - name: Post or update the PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          python data-engineering/telemetry_anomaly/ci/render_pr_comment.py artifacts "$NEEDS" "$RUN_URL" "$SHA" > comment.md
+          head -c 60000 comment.md > body.md
+          cat body.md >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+                 --jq '[.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- fleetflow-telemetry-anomaly -->")))][-1].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@body.md > /dev/null
+          else
+            gh pr comment "$PR" --repo "$REPO" --body-file body.md
+          fi
